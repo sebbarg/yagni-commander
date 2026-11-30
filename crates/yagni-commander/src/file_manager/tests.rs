@@ -921,6 +921,40 @@ fn prompt_arrows_edit_text_and_tab_reaches_the_buttons(cx: &mut TestAppContext) 
     assert_eq!(cursor(&commander_of(cx), Side::Left, cx), 0);
 }
 
+/// Runs a freshly written script once, in `dir`, so the app's exec of it
+/// can't fail: a thread of another test may fork while the script is still
+/// open for writing, and its exec then fails with "text file busy" until
+/// that child has exec'd.
+fn warm_up(script: &std::path::Path, dir: &std::path::Path) {
+    for _ in 0..200 {
+        match std::process::Command::new(script)
+            .arg("warm-up")
+            .current_dir(dir)
+            .status()
+        {
+            Err(e) if e.raw_os_error() == Some(26) => {
+                std::thread::sleep(std::time::Duration::from_millis(5))
+            }
+            _ => break,
+        }
+    }
+}
+
+/// An executable script at `script` that writes its first argument to
+/// `out`, for a stand-in editor or opener. The text is renamed into place,
+/// so a test that sees `out` sees it whole. Warmed up (see `warm_up`), with
+/// the warm-up's `out` removed again.
+fn recording_script(script: &std::path::Path, out: &std::path::Path) {
+    let text = format!(
+        "#!/bin/sh\necho \"$1\" > '{0}.part' && mv '{0}.part' '{0}'\n",
+        out.display()
+    );
+    std::fs::write(script, text).unwrap();
+    std::fs::set_permissions(script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    warm_up(script, script.parent().unwrap());
+    let _ = std::fs::remove_file(out);
+}
+
 fn commander_of(cx: &mut VisualTestContext) -> Entity<Commander> {
     let view = file_manager(cx);
     view.read_with(cx, |this, _| this.commander.clone())
@@ -2950,7 +2984,7 @@ fn menu_labels_show_the_primary_keys(cx: &mut TestAppContext) {
         (&crate::actions::CutFiles, "ctrl-x"),
         (&crate::actions::PasteFiles, "ctrl-v"),
         (&crate::actions::CopyName, "ctrl-shift-c"),
-        (&crate::actions::CopyParentPath, "ctrl-alt-c"),
+        (&crate::actions::CopyFolderPath, "ctrl-alt-c"),
     ] {
         assert_eq!(key(action, cx).as_deref(), Some(keys));
         assert_eq!(first(action, cx), Some(native(keys)));
@@ -3044,20 +3078,20 @@ fn clipboard_text(cx: &mut VisualTestContext) -> Option<String> {
 }
 
 #[gpui_kit::test]
-fn ctrl_shift_c_copies_the_name_and_ctrl_alt_c_the_parent(cx: &mut TestAppContext) {
+fn ctrl_shift_c_copies_the_name_and_ctrl_alt_c_the_folder(cx: &mut TestAppContext) {
     let (tmp, _commander, cx) = open(cx);
-    let parent = tmp.path().parent().unwrap().display().to_string();
     let own = tmp
         .path()
         .file_name()
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    // On "..", the panel's own folder: its name, and its parent.
+    // On "..": the panel folder's name, and the folder ".." is listed in,
+    // the panel's own (owner, 2026-11-30; its parent before).
     cx.simulate_keystrokes("ctrl-shift-c");
     assert_eq!(clipboard_text(cx), Some(own));
     cx.simulate_keystrokes("ctrl-alt-c");
-    assert_eq!(clipboard_text(cx), Some(parent));
+    assert_eq!(clipboard_text(cx), Some(tmp.path().display().to_string()));
     // A folder: its name, and the folder holding it.
     cx.simulate_keystrokes("down ctrl-shift-c");
     assert_eq!(clipboard_text(cx).as_deref(), Some("a"));
@@ -3091,7 +3125,17 @@ fn ctrl_alt_c_on_an_entry_in_the_root_copies_the_root(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn copy_name_and_parent_end_the_quick_search(cx: &mut TestAppContext) {
+fn ctrl_alt_c_on_the_parent_row_of_an_empty_folder_copies_that_folder(cx: &mut TestAppContext) {
+    let (tmp, commander, cx) = open(cx);
+    cx.simulate_keystrokes("down enter");
+    let a = tmp.path().join("a");
+    assert_eq!(path(&commander, Side::Left, cx), a.as_path());
+    cx.simulate_keystrokes("home ctrl-alt-c");
+    assert_eq!(clipboard_text(cx), Some(a.display().to_string()));
+}
+
+#[gpui_kit::test]
+fn copy_name_and_folder_end_the_quick_search(cx: &mut TestAppContext) {
     let (tmp, commander, cx) = open(cx);
     cx.simulate_keystrokes("f ctrl-shift-c");
     assert_eq!(search(&commander, cx), None);
@@ -3491,6 +3535,210 @@ fn cancel_puts_back_the_file_and_the_settings(cx: &mut TestAppContext) {
         assert!(cx.debug_bounds("icon-left-1").is_some(), "{leave}");
         assert!(!config(cx).case_sensitive_sort, "{leave}");
         assert_eq!(config(cx).editor.as_deref(), Some("vim"), "{leave}");
+    }
+}
+
+#[gpui_kit::test]
+fn cancel_keeps_a_change_saved_elsewhere_meanwhile(cx: &mut TestAppContext) {
+    use yagni_commander_core::config::{Setting, save_hotlist, save_setting};
+    let (_tmp, _commander, cx) = open(cx);
+    let cfg = tempfile::tempdir().unwrap();
+    let original = "# mine\neditor = \"vim\"  # keep this\nicons = true\n";
+    let path = use_config(cfg.path(), original, cx);
+    activate(cx);
+    cx.simulate_keystrokes("ctrl-,");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("alt-i alt-s"); // icons off, case-sensitive sort on
+    cx.run_until_parked();
+    // Another instance, while the dialog is open.
+    save_setting(&path, &Setting::Log(true)).unwrap();
+    save_setting(&path, &Setting::Icons(true)).unwrap();
+    let entry = yagni_commander_core::config::HotlistEntry {
+        name: "&Elsewhere".into(),
+        path: "/".into(),
+    };
+    save_hotlist(&path, std::slice::from_ref(&entry)).unwrap();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!settings_open(cx));
+    let on_disk = yagni_commander_core::Config::load_or_create(&path).unwrap();
+    assert!(!on_disk.case_sensitive_sort, "this dialog's change undone");
+    assert!(on_disk.icons, "as it was when the dialog opened");
+    assert!(on_disk.log, "the other change kept");
+    assert_eq!(on_disk.hotlist, [entry]);
+    assert_eq!(config(cx), on_disk, "applied");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.starts_with(original), "{text}");
+}
+
+#[gpui_kit::test]
+fn cancel_without_a_change_writes_nothing(cx: &mut TestAppContext) {
+    use yagni_commander_core::config::{Setting, save_setting};
+    let (_tmp, _commander, cx) = open(cx);
+    let cfg = tempfile::tempdir().unwrap();
+    let path = use_config(cfg.path(), "icons = true\n", cx);
+    activate(cx);
+    cx.simulate_keystrokes("ctrl-,");
+    cx.run_until_parked();
+    save_setting(&path, &Setting::Icons(false)).unwrap();
+    file_manager(cx).update(cx, |fm, cx| fm.config_changed(cx));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "icons = false\n");
+    assert!(!config(cx).icons);
+}
+
+mod config_changed {
+    use super::*;
+
+    fn changed(cx: &mut VisualTestContext) {
+        file_manager(cx).update(cx, |fm, cx| fm.config_changed(cx));
+        cx.run_until_parked();
+    }
+
+    fn notice(cx: &mut VisualTestContext) -> Option<String> {
+        file_manager(cx).read_with(cx, |fm, _| fm.notice.as_ref().map(|n| n.to_string()))
+    }
+
+    #[gpui_kit::test]
+    fn a_change_saved_elsewhere_applies(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let path = use_config(cfg.path(), "icons = true\n", cx);
+        assert!(cx.debug_bounds("icon-left-1").is_some());
+        std::fs::write(&path, "icons = false\ntheme = \"classic\"\n").unwrap();
+        changed(cx);
+        assert!(!config(cx).icons);
+        assert!(cx.debug_bounds("icon-left-1").is_none());
+        let theme = cx.update(|_, cx| crate::theme::Theme::get(cx).name.clone());
+        assert_eq!(theme, "Classic");
+        assert_eq!(notice(cx), None);
+    }
+
+    #[gpui_kit::test]
+    fn a_broken_file_keeps_the_settings_until_it_is_fixed(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let path = use_config(cfg.path(), "icons = false\n", cx);
+        std::fs::write(&path, "icons = maybe\n").unwrap();
+        changed(cx);
+        assert!(!config(cx).icons, "kept");
+        assert!(config_problem(cx).unwrap().starts_with("Config ignored: "));
+        assert!(notice(cx).unwrap().starts_with("Config ignored: "));
+        std::fs::write(&path, "icons = true\n").unwrap();
+        changed(cx);
+        assert_eq!(config_problem(cx), None);
+        assert!(config(cx).icons);
+    }
+
+    #[gpui_kit::test]
+    fn the_settings_in_use_change_nothing(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let path = use_config(cfg.path(), "zed = 1\n", cx);
+        // This instance's own save, as the watcher would then report it.
+        let icons_off = yagni_commander_core::config::Setting::Icons(false);
+        file_manager(cx).update(cx, |fm, cx| fm.save_setting(&icons_off, cx).unwrap());
+        changed(cx);
+        assert_eq!(notice(cx), None, "the unknown key was there before");
+        std::fs::write(&path, "zed = 1\nwhat = 2\nicons = false\n").unwrap();
+        changed(cx);
+        assert_eq!(
+            notice(cx).as_deref(),
+            Some("Ignored unknown settings: what, zed")
+        );
+    }
+
+    /// A log for the commander; read back with `logged`.
+    fn use_log(cx: &mut VisualTestContext) -> tempfile::TempDir {
+        let logs = tempfile::tempdir().unwrap();
+        let log = yagni_commander_core::oplog::OperationLog::open(logs.path()).unwrap();
+        commander_of(cx).update(cx, |c, _| c.set_log(Some(std::sync::Arc::new(log))));
+        logs
+    }
+
+    /// The log's lines without their timestamps.
+    fn logged(logs: &tempfile::TempDir) -> Vec<String> {
+        std::fs::read_dir(logs.path())
+            .unwrap()
+            .flatten()
+            .flat_map(|f| {
+                let text = std::fs::read_to_string(f.path()).unwrap();
+                text.lines().map(|l| l[20..].to_owned()).collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    #[gpui_kit::test]
+    fn the_log_names_the_keys_that_changed(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let path = use_config(cfg.path(), "icons = true\neditor = \"vim\"\n", cx);
+        let logs = use_log(cx);
+        let text = "icons = false\neditor = \"secret --token x\"\nzed = 1\n\n\
+                    [[hotlist]]\nname = \"a\"\npath = \"/\"\n";
+        std::fs::write(&path, text).unwrap();
+        changed(cx);
+        assert_eq!(
+            logged(&logs),
+            ["config changed elsewhere: editor, icons, hotlist"],
+            "keys, never values; unknown keys don't count"
+        );
+        // This instance's own save, and the same file reported again.
+        let theme = yagni_commander_core::config::Setting::Theme("classic".into());
+        file_manager(cx).update(cx, |fm, cx| fm.save_setting(&theme, cx).unwrap());
+        changed(cx);
+        changed(cx);
+        assert_eq!(logged(&logs).len(), 1);
+    }
+
+    #[gpui_kit::test]
+    fn the_log_says_once_why_a_file_is_ignored_and_when_it_is_used_again(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let path = use_config(cfg.path(), "icons = true\n", cx);
+        let logs = use_log(cx);
+        std::fs::write(&path, "icons = maybe\n").unwrap();
+        changed(cx);
+        changed(cx);
+        std::fs::write(&path, "icons = true\n").unwrap();
+        changed(cx);
+        let lines = logged(&logs);
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[0].starts_with("config ignored: "), "{lines:?}");
+        assert!(lines[0].contains(&path.display().to_string()), "{lines:?}");
+        assert_eq!(lines[1], "config in use again");
+    }
+
+    #[gpui_kit::test]
+    fn turning_the_log_on_or_off_elsewhere_is_logged(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let path = use_config(cfg.path(), "log = false\n", cx);
+        let logs = tempfile::tempdir().unwrap();
+        file_manager(cx).update(cx, |fm, _| fm.log_dir = Some(logs.path().to_owned()));
+        std::fs::write(&path, "log = true\n").unwrap();
+        changed(cx);
+        std::fs::write(&path, "log = false\n").unwrap();
+        changed(cx);
+        assert_eq!(
+            logged(&logs),
+            [
+                "config changed elsewhere: log",
+                "config changed elsewhere: log"
+            ]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn a_deleted_file_is_not_written_again(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let path = use_config(cfg.path(), "icons = false\n", cx);
+        std::fs::remove_file(&path).unwrap();
+        changed(cx);
+        assert!(!path.exists());
+        assert!(!config(cx).icons);
     }
 }
 
@@ -5133,6 +5381,67 @@ mod hotlist {
         assert_eq!(config(cx).hotlist.len(), 1);
     }
 
+    /// Another instance saves the hotlist `names` (paths under `tmp`).
+    fn saved_elsewhere(file: &std::path::Path, tmp: &tempfile::TempDir, names: &[&str]) {
+        let list: Vec<_> = names
+            .iter()
+            .map(|name| yagni_commander_core::config::HotlistEntry {
+                name: (*name).into(),
+                path: tmp.path().display().to_string(),
+            })
+            .collect();
+        yagni_commander_core::config::save_hotlist(file, &list).unwrap();
+    }
+
+    #[gpui_kit::test]
+    fn ok_asks_before_replacing_a_list_changed_elsewhere(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let file = use_hotlist(&tmp, &cfg, &[], cx);
+        configure(cx);
+        cx.simulate_keystrokes("down delete");
+        saved_elsewhere(&file, &tmp, &["&Alpha", "&Beta", "&Gamma"]);
+        let theirs = std::fs::read_to_string(&file).unwrap();
+        file_manager(cx).update(cx, |fm, cx| fm.config_changed(cx));
+        assert_eq!(config(cx).hotlist.len(), 3, "applied at once");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(bounds(cx, "button-Replace".into()).is_some(), "asks");
+        // Cancel, the default: back in the dialog, the edit kept, nothing saved.
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(bounds(cx, "button-Replace".into()).is_none());
+        assert!(dialog_open(cx));
+        assert_eq!(names(cx), ["&Beta"]);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+        // OK again, then Replace.
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        click(cx, "button-Replace", 1);
+        cx.run_until_parked();
+        assert!(!dialog_open(cx));
+        let saved: Vec<_> = saved_hotlist(&file).into_iter().map(|e| e.name).collect();
+        assert_eq!(saved, ["&Beta"]);
+        assert_eq!(config(cx).hotlist.len(), 1);
+    }
+
+    #[gpui_kit::test]
+    fn ok_does_not_ask_when_only_other_settings_changed(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let file = use_hotlist(&tmp, &cfg, &[], cx);
+        configure(cx);
+        cx.simulate_keystrokes("down delete");
+        let icons_off = yagni_commander_core::config::Setting::Icons(false);
+        yagni_commander_core::config::save_setting(&file, &icons_off).unwrap();
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(!dialog_open(cx));
+        let saved: Vec<_> = saved_hotlist(&file).into_iter().map(|e| e.name).collect();
+        assert_eq!(saved, ["&Beta"]);
+        assert!(!config(cx).icons, "the other change survives");
+    }
+
     #[gpui_kit::test]
     fn typing_edits_the_entry_under_the_cursor(cx: &mut TestAppContext) {
         let (tmp, _commander, cx) = open(cx);
@@ -5349,25 +5658,7 @@ mod open_file {
     ) -> std::path::PathBuf {
         let out = dir.join("opened");
         let opener = dir.join("opener");
-        std::fs::write(
-            &opener,
-            format!("#!/bin/sh\necho \"$1\" > '{}'\n", out.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&opener, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
-        // A thread of another test may fork while the script is still open
-        // for writing; its exec then fails with "text file busy" until that
-        // child has exec'd. Run it once successfully before the app does.
-        for _ in 0..200 {
-            match std::process::Command::new(&opener).arg("warm-up").status() {
-                Err(e) if e.raw_os_error() == Some(26) => {
-                    std::thread::sleep(std::time::Duration::from_millis(5))
-                }
-                _ => break,
-            }
-        }
-        std::fs::remove_file(&out).unwrap();
+        recording_script(&opener, &out);
         use_opener(opener.to_str().unwrap(), cx);
         out
     }
@@ -5443,19 +5734,7 @@ mod open_file {
         std::fs::write(&path, text).unwrap();
         std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o755))
             .unwrap();
-        // See use_recording_opener: wait out "text file busy".
-        for _ in 0..200 {
-            match std::process::Command::new(&path)
-                .arg("warm-up")
-                .current_dir(tmp.path())
-                .status()
-            {
-                Err(e) if e.raw_os_error() == Some(26) => {
-                    std::thread::sleep(std::time::Duration::from_millis(5))
-                }
-                _ => break,
-            }
-        }
+        warm_up(&path, tmp.path());
         cx.simulate_keystrokes("ctrl-r");
         path
     }
@@ -9560,13 +9839,7 @@ mod connect {
         let out = tempfile::tempdir().unwrap();
         let editor = out.path().join("editor");
         let got = out.path().join("got");
-        std::fs::write(
-            &editor,
-            format!("#!/bin/sh\necho \"$1\" > '{}'\n", got.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&editor, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        recording_script(&editor, &got);
         set_editor(&editor.display().to_string(), cx);
         cx.simulate_keystrokes("ctrl-f");
         cx.run_until_parked();
@@ -9601,13 +9874,7 @@ mod connect {
         let out = tempfile::tempdir().unwrap();
         let editor = out.path().join("editor");
         let got = out.path().join("got");
-        std::fs::write(
-            &editor,
-            format!("#!/bin/sh\necho \"$1\" > '{}'\n", got.display()),
-        )
-        .unwrap();
-        std::fs::set_permissions(&editor, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-            .unwrap();
+        recording_script(&editor, &got);
         set_editor(&editor.display().to_string(), cx);
         cx.simulate_keystrokes("ctrl-f");
         cx.run_until_parked();
@@ -10042,6 +10309,34 @@ pub(crate) mod tab_order {
     }
 
     #[gpui_kit::test]
+    fn the_command_help_box_goes_round_its_two_buttons(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        use_config(cfg.path(), "", cx);
+        activate(cx);
+        cx.simulate_keystrokes("ctrl-s enter");
+        cx.run_until_parked();
+        click(cx, "button-Help", 1);
+        assert_focus(cx, "button:Close", &[]);
+        let order = [
+            "button:Current values",
+            "button:Close",
+            "button:Current values",
+        ];
+        assert_order(cx, "tab", &order, &[]);
+        assert_order(
+            cx,
+            "shift-tab",
+            &["button:Close", "button:Current values"],
+            &[],
+        );
+        cx.simulate_keystrokes("enter");
+        assert_focus(cx, "button:Close", &[]);
+        assert_order(cx, "tab", &["button:Close"], &[]);
+        assert_order(cx, "shift-tab", &["button:Close"], &[]);
+    }
+
+    #[gpui_kit::test]
     fn an_empty_commands_dialog_skips_its_disabled_fields(cx: &mut TestAppContext) {
         let (_tmp, _commander, cx) = open(cx);
         let cfg = tempfile::tempdir().unwrap();
@@ -10064,6 +10359,26 @@ pub(crate) mod tab_order {
             "list",
         ];
         assert_order(cx, "tab", &order, &named);
+    }
+
+    #[gpui_kit::test]
+    fn the_changed_elsewhere_box_goes_round_its_buttons(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        activate(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let file = use_config(cfg.path(), "", cx);
+        cx.simulate_keystrokes("ctrl-d up enter");
+        cx.run_until_parked();
+        let other = yagni_commander_core::config::HotlistEntry {
+            name: "x".into(),
+            path: tmp.path().display().to_string(),
+        };
+        yagni_commander_core::config::save_hotlist(&file, &[other]).unwrap();
+        cx.simulate_keystrokes("enter");
+        assert_focus(cx, "button:Cancel", &[]);
+        let order = ["button:Replace", "button:Cancel", "button:Replace"];
+        assert_order(cx, "tab", &order, &[]);
+        assert_order(cx, "shift-tab", &["button:Cancel", "button:Replace"], &[]);
     }
 
     #[gpui_kit::test]
@@ -10599,6 +10914,74 @@ mod user_commands {
         );
     }
 
+    /// A log for `commander`, and its lines without their timestamps.
+    fn use_log(commander: &Entity<Commander>, cx: &mut VisualTestContext) -> tempfile::TempDir {
+        let logs = tempfile::tempdir().unwrap();
+        let log = yagni_commander_core::oplog::OperationLog::open(logs.path()).unwrap();
+        commander.update(cx, |c, _| c.set_log(Some(std::sync::Arc::new(log))));
+        logs
+    }
+
+    fn log_lines(logs: &tempfile::TempDir) -> Vec<String> {
+        std::fs::read_dir(logs.path())
+            .unwrap()
+            .flatten()
+            .flat_map(|f| {
+                let text = std::fs::read_to_string(f.path()).unwrap();
+                text.lines().map(|l| l[20..].to_owned()).collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    #[gpui_kit::test]
+    fn the_log_gets_the_command_with_its_parameters_filled_in(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        use_commands(&cfg, cx);
+        let logs = use_log(&commander, cx);
+        cx.simulate_keystrokes("end ctrl-s r");
+        recorded(tmp.path(), cx);
+        let dir = tmp.path().display();
+        let script = r#"'printf "%s|%s" "$1" "$PWD" > out.part; mv out.part out'"#;
+        let want = format!("command sh -c {script} x {dir}/f (in {dir})");
+        wait_until(cx, |_| !log_lines(&logs).is_empty());
+        assert_eq!(log_lines(&logs), [want]);
+    }
+
+    #[gpui_kit::test]
+    fn the_log_says_why_a_command_did_not_start(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        use_commands(&cfg, cx);
+        let logs = use_log(&commander, cx);
+        cx.simulate_keystrokes("end ctrl-s m");
+        wait_until(cx, dialog_open);
+        let lines = log_lines(&logs);
+        let start = format!(
+            "command failed /nonexistent/program (in {}): ",
+            tmp.path().display()
+        );
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].starts_with(&start), "{lines:?}");
+        assert!(lines[0].contains("cannot start"), "{lines:?}");
+    }
+
+    #[gpui_kit::test]
+    fn open_with_writes_nothing_to_the_log(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        let logs = use_log(&commander, cx);
+        let app = yagni_commander_core::apps::App {
+            name: "x".into(),
+            default: false,
+            program: "true".into(),
+            args: Vec::new(),
+            dir: tmp.path().to_owned(),
+        };
+        file_manager(cx).update_in(cx, |fm, window, cx| fm.start_app(app, None, window, cx));
+        cx.run_until_parked();
+        assert!(log_lines(&logs).is_empty());
+    }
+
     #[gpui_kit::test]
     fn a_broken_hand_written_command_shows_why(cx: &mut TestAppContext) {
         let (_tmp, _commander, cx) = open(cx);
@@ -10709,6 +11092,51 @@ mod user_commands {
         cx.run_until_parked();
         assert!(bounds(cx, "command-help".into()).is_none());
         assert!(dialog_open(cx), "Configure stays");
+    }
+
+    #[gpui_kit::test]
+    fn current_values_show_what_each_parameter_is_now(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        use_config(cfg.path(), "icons = true\n", cx);
+        activate(cx);
+        cx.simulate_keystrokes("end ctrl-s enter");
+        cx.run_until_parked();
+        click(cx, "button-Help", 1);
+        cx.run_until_parked();
+        cx.simulate_keystrokes("alt-v");
+        cx.run_until_parked();
+        assert!(bounds(cx, "command-values".into()).is_some());
+        let dir = tmp.path().display().to_string();
+        let text = box_text(cx);
+        for line in [
+            format!("{{active_path}}: {dir}/f"),
+            "{active_name}: f".into(),
+            "{active_ext}: ".into(),
+            format!("{{active_dir}}: {dir}"),
+            format!("{{inactive_path}}: {dir}"),
+            format!("{{inactive_dir}}: {dir}"),
+        ] {
+            assert!(text.lines().any(|l| l == line), "{line} in {text}");
+        }
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(bounds(cx, "command-values".into()).is_none());
+        assert!(bounds(cx, "command-help".into()).is_some(), "Help stays");
+    }
+
+    #[gpui_kit::test]
+    fn current_values_say_when_the_other_panel_is_not_local(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        use_config(cfg.path(), "icons = true\n", cx);
+        activate(cx);
+        let mut panels = file_manager(cx).read_with(cx, |fm, cx| fm.command_panels(cx));
+        assert!(panels.inactive.is_some(), "the other panel is local here");
+        panels.inactive = None;
+        cx.update(|window, cx| crate::hotlist_dialog::show_command_values(&panels, window, cx));
+        cx.run_until_parked();
+        assert!(box_text(cx).contains("{inactive_name}: (not a local folder)"));
     }
 
     #[gpui_kit::test]

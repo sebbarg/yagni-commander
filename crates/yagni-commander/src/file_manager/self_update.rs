@@ -479,7 +479,7 @@ fn step_log_line(step: &update::Step) -> String {
 }
 
 /// The log has one line per entry; curl and the script may write several.
-fn one_line(text: &str) -> String {
+pub(super) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 

@@ -596,37 +596,44 @@ pub(crate) struct Snapshot {
 }
 
 impl FileManager {
-    /// Cancel or Escape in the settings dialog: writes the file back as it
-    /// was (only if it changed) and applies its settings. A failed write
-    /// shows an error box.
+    /// Cancel or Escape in the settings dialog: puts back the keys it
+    /// changed, as the file had them when it opened, and applies the file.
+    /// Every other key stays as the file has it now, so a change saved
+    /// meanwhile by another instance or an editor survives. A failed write
+    /// shows an error box and leaves the settings as they are.
     pub(crate) fn revert_settings(
         &mut self,
         snapshot: &Snapshot,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let keys = std::mem::take(&mut self.settings_keys);
         let current = cx.global::<CurrentConfig>();
-        if current.problem.is_some() {
+        if current.problem.is_some() || keys.is_empty() {
             return;
         }
-        if let (Some(path), Some(text)) = (current.path.clone(), &snapshot.text)
-            && std::fs::read_to_string(&path).ok().as_ref() != Some(text)
-            && let Err(e) = yagni_commander_core::storage::write_atomic(&path, text)
-        {
-            // Deferred: the settings dialog is closing, which would close
-            // this box instead.
-            let message = e.to_string();
-            window.defer(cx, move |window, cx| {
-                crate::file_manager::commands::show_error(
-                    "Settings not restored",
-                    message,
-                    None,
-                    window,
-                    cx,
-                )
-            });
+        let (Some(path), Some(text)) = (current.path.clone(), &snapshot.text) else {
+            // No file to restore (nothing could be saved either).
+            self.apply_config(snapshot.config.clone(), cx);
+            return;
+        };
+        match yagni_commander_core::config::restore_settings(&path, text, &keys) {
+            Ok(on_disk) => self.apply_config(on_disk, cx),
+            Err(e) => {
+                // Deferred: the settings dialog is closing, which would
+                // close this box instead.
+                let message = e.to_string();
+                window.defer(cx, move |window, cx| {
+                    crate::file_manager::commands::show_error(
+                        "Settings not restored",
+                        message,
+                        None,
+                        window,
+                        cx,
+                    )
+                });
+            }
         }
-        self.apply_config(snapshot.config.clone(), cx);
     }
 
     /// Ctrl-, or the menu: the settings dialog.
@@ -636,6 +643,7 @@ impl FileManager {
         let log_dir = self.log_dir.clone();
         let view = cx.new(|cx| SettingsView::new(me.clone(), log_dir, window, cx));
         self.settings = Some(view.clone());
+        self.settings_keys.clear();
         let focus = self.focus.clone();
         let current = cx.global::<CurrentConfig>();
         let snapshot = Snapshot {

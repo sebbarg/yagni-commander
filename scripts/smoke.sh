@@ -324,7 +324,7 @@ else
     echo "  skip  no zip command: the password prompt is not checked"
 fi
 
-echo "Ctrl-Shift-C copies the name under the cursor, Ctrl-Alt-C the parent"
+echo "Ctrl-Shift-C copies the name under the cursor, Ctrl-Alt-C the folder holding it"
 clipboard() { [[ $(xclip -o -selection clipboard) == "$1" ]]; }
 typed notes
 keys Escape ctrl+shift+c
@@ -332,6 +332,8 @@ check "Ctrl-Shift-C copied the name" clipboard notes.txt
 typed docs
 keys Escape ctrl+alt+c
 check "Ctrl-Alt-C copied the parent" clipboard "$left"
+keys Home ctrl+alt+c
+check "Ctrl-Alt-C on .. copied the panel's own folder" clipboard "$left"
 echo "Ctrl-C/Ctrl-X and Ctrl-V copy and move files, with their paths on the clipboard as text"
 printf c >"$left/clip-copy.txt"
 printf m >"$left/clip-move.txt"
@@ -561,6 +563,20 @@ keys l
 check "back in left by the hotlist letter" title_is "$left"
 shot 07i-hotlist-back
 
+echo "config saved elsewhere (another instance, an editor) is picked up"
+cp "$cfg" "$work/config-before"
+cp "$cfg" "$cfg.new"   # replaced by a rename, as the app saves it
+printf '\n[[hotlist]]\nname = "&Zdocs"\npath = "%s"\n' "$left/docs" >>"$cfg.new"
+mv "$cfg.new" "$cfg"
+sleep 1.5
+keys ctrl+d z
+check "the hotlist entry added elsewhere works" title_is "$left/docs"
+cp "$work/config-before" "$cfg.new"
+mv "$cfg.new" "$cfg"
+sleep 1.5
+keys ctrl+d l
+check "back in left" title_is "$left"
+
 echo "Ctrl-S user commands: run one on the cursor entry, look at Configure"
 typed notes
 keys Escape
@@ -572,6 +588,9 @@ keys ctrl+s Up Return
 shot 07i2-user-commands-configure
 keys Tab Return        # Help
 shot 07i3-user-commands-help
+keys alt+v             # Current values
+shot 07i4-user-commands-values
+keys Escape
 keys Escape
 keys Escape
 
@@ -1122,7 +1141,9 @@ for line in "mkdir created directory $left/made" "new file created $left/new.txt
     "rename renamed $left/new.txt -> $left/renamed.txt" \
     "copy replacing $right/notes.txt" "move moved $left/made -> $right/made" \
     "trash trashed $left/renamed.txt" "delete deleted $left/doomed.txt" \
-    "move created directory $right/new/sub"; do
+    "move created directory $right/new/sub" \
+    "command smoke-command $left/notes.txt (in $left)" \
+    "config changed elsewhere: hotlist"; do
     check "logged: $line" grep -qF "$line" "$today_log"
 done
 

@@ -3,7 +3,8 @@
 //! `Commander::watch_started`). The watchers call back on their own
 //! threads; a channel brings each report to one task on the UI thread,
 //! which waits without polling. A change also runs the folder's `git
-//! status` again (`file_manager/git.rs`).
+//! status` again (`file_manager/git.rs`). A third watcher looks after
+//! the config file (`watch_config`).
 
 use std::path::PathBuf;
 
@@ -14,6 +15,7 @@ use yagni_commander_core::Side;
 use yagni_commander_core::watch::{PanelWatcher, Report};
 
 use super::FileManager;
+use crate::config_state::CurrentConfig;
 
 /// Two watchers, enough for the two front tabs. Each report names its
 /// folder, so a watcher isn't tied to a side.
@@ -96,5 +98,35 @@ impl FileManager {
             }
             self.watched[i] = Some(dir);
         }
+    }
+
+    /// Watches the config file's folder and checks the file on each report
+    /// (`config_changed`): another instance or an editor may have saved it.
+    /// The folder, not the file: a save renames a new file over the old
+    /// one (`write_atomic`), which ends a watch on the file itself.
+    pub(super) fn watch_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dir) = cx
+            .global::<CurrentConfig>()
+            .path
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .map(PathBuf::from)
+        else {
+            return;
+        };
+        let (reports, mut received) = futures::channel::mpsc::unbounded();
+        let mut watcher = PanelWatcher::spawn(move |report| {
+            let _ = reports.unbounded_send(report);
+        });
+        watcher.watch(dir);
+        self.config_watcher = Some(watcher);
+        cx.spawn_in(window, async move |this, cx| {
+            while received.next().await.is_some() {
+                if this.update(cx, |this, cx| this.config_changed(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 }

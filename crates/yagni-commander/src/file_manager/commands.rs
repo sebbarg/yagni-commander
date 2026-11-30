@@ -296,10 +296,20 @@ impl FileManager {
     }
 
     /// Ctrl-Alt-C (also Cmd-Alt-C on macOS): copy the folder holding the
-    /// entry under the cursor (the panel folder's parent, on "..").
-    pub(super) fn copy_parent_path(&mut self, cx: &mut Context<Self>) {
-        self.copy_part(cx, |path| {
-            path.parent().map(|dir| dir.display().to_string())
+    /// entry under the cursor. ".." is listed in the panel's folder, so on
+    /// ".." that folder itself (its `cursor_path`), not its parent.
+    pub(super) fn copy_folder_path(&mut self, cx: &mut Context<Self>) {
+        let on_parent_row = self
+            .active_panel(cx)
+            .cursor_entry()
+            .is_some_and(|entry| entry.kind == EntryKind::Parent);
+        self.copy_part(cx, move |path| {
+            let dir = if on_parent_row {
+                Some(path)
+            } else {
+                path.parent()
+            };
+            dir.map(|dir| dir.display().to_string())
         });
     }
 
@@ -886,6 +896,25 @@ pub(crate) fn show_box(
     window: &mut Window,
     cx: &mut App,
 ) {
+    show_box_with(
+        title, body, copied, width, None, button, refocus, window, cx,
+    );
+}
+
+/// A [`show_box`] with another button, `extra`, at the left of `button`.
+/// `button` closes the box and stays the default.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_box_with(
+    title: &'static str,
+    body: impl Fn(&mut App) -> gpui_kit::AnyElement + 'static,
+    copied: String,
+    width: f32,
+    extra: Option<(&'static str, OnPress)>,
+    button: &'static str,
+    refocus: Option<FocusHandle>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     // After the dialog stack has finished restoring focus.
     let restore = move |refocus: &Option<FocusHandle>, window: &mut Window, cx: &mut App| {
         if let Some(focus) = refocus.clone() {
@@ -899,7 +928,14 @@ pub(crate) fn show_box(
             restore(&refocus, window, cx);
         }
     });
-    let buttons = ButtonRow::build([(button, dismiss)], 0, cx);
+    let buttons = match extra {
+        Some(extra) => {
+            let row = ButtonRow::build([extra, (button, dismiss)], 1, cx);
+            row.update(cx, |row, _| row.set_apart(1));
+            row
+        }
+        None => ButtonRow::build([(button, dismiss)], 0, cx),
+    };
     buttons.update(cx, |row, _| row.set_copy_text(copied));
     focus_when_open(buttons.focus_handle(cx), window, cx);
     window.open_dialog(cx, move |dialog, _, cx| {

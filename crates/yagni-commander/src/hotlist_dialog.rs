@@ -26,7 +26,7 @@ use crate::button_row::{ButtonRow, OnLetter, OnPress, dialog_keys, marked_label}
 use crate::config_state::CurrentConfig;
 use crate::file_manager::FileManager;
 use crate::file_manager::commands::{
-    dialog_input, focus_when_open, select_field, show_box, show_error, text_field,
+    dialog_input, focus_when_open, select_field, show_box, show_box_with, show_error, text_field,
 };
 use crate::theme::Theme;
 
@@ -431,28 +431,17 @@ impl FileManager {
                 "&Add current folder",
             )
         };
+        // The list this copy started from, to tell a change saved meanwhile.
+        let opened = entries.clone();
         let view = cx.new(|cx| HotlistDialog::new(kind, entries, window, cx));
         self.hotlist_dialog = Some(view.clone());
         let me: WeakEntity<FileManager> = cx.entity().downgrade();
         let focus = self.focus.clone();
 
-        // OK: check every path, then save and close. Returns whether it closed.
-        let ok = {
+        // Saves the edited list and gives focus back; closes nothing.
+        let commit = {
             let (view, me, focus) = (view.clone(), me.clone(), focus.clone());
-            Rc::new(move |window: &mut Window, cx: &mut App| -> bool {
-                if let Some((ix, why)) = view.read(cx).invalid() {
-                    let name = entry_name(&view.read(cx).entries[ix], ix);
-                    view.update(cx, |v, cx| v.select(ix, window, cx));
-                    let path_field = view.read(cx).path.focus_handle(cx);
-                    show_error(
-                        not_saved,
-                        format!("{name}: {why}"),
-                        Some(path_field),
-                        window,
-                        cx,
-                    );
-                    return false;
-                }
+            Rc::new(move |window: &mut Window, cx: &mut App| {
                 let entries = view.read(cx).trimmed();
                 let _ = me.update(cx, |fm, cx| {
                     fm.hotlist_dialog = None;
@@ -471,6 +460,33 @@ impl FileManager {
                 });
                 let focus = focus.clone();
                 window.defer(cx, move |window, cx| focus.focus(window, cx));
+            })
+        };
+        // OK: check every path and that the file's list is still the one
+        // this copy started from, then save and close. Returns whether it
+        // closed.
+        let ok = {
+            let view = view.clone();
+            Rc::new(move |window: &mut Window, cx: &mut App| -> bool {
+                if let Some((ix, why)) = view.read(cx).invalid() {
+                    let name = entry_name(&view.read(cx).entries[ix], ix);
+                    view.update(cx, |v, cx| v.select(ix, window, cx));
+                    let path_field = view.read(cx).path.focus_handle(cx);
+                    show_error(
+                        not_saved,
+                        format!("{name}: {why}"),
+                        Some(path_field),
+                        window,
+                        cx,
+                    );
+                    return false;
+                }
+                if list_on_disk(commands, cx).is_some_and(|now| now != opened) {
+                    let refocus = view.read(cx).list_focus.clone();
+                    ask_replace(commands, commit.clone(), refocus, window, cx);
+                    return false;
+                }
+                commit(window, cx);
                 true
             })
         };
@@ -513,8 +529,10 @@ impl FileManager {
         ];
         let buttons = if commands {
             let refocus = view.read(cx).list_focus.clone();
-            let help: OnPress =
-                Rc::new(move |window, cx| show_command_help(refocus.clone(), window, cx));
+            let me = me.clone();
+            let help: OnPress = Rc::new(move |window, cx| {
+                show_command_help(me.clone(), refocus.clone(), window, cx)
+            });
             let row = ButtonRow::build(
                 [("&Help", help), add, remove, up, down, cancel_row, ok_row],
                 6,
@@ -557,6 +575,73 @@ impl FileManager {
 }
 
 const COMMANDS_NOT_SAVED: &str = "Commands not saved";
+
+/// The list as the config file has it now; `None` if the file can't be
+/// read or doesn't parse (the save then says why).
+fn list_on_disk(commands: bool, cx: &App) -> Option<Vec<HotlistEntry>> {
+    let path = cx.global::<CurrentConfig>().path.clone()?;
+    let config = yagni_commander_core::Config::load_or_create(&path).ok()?;
+    Some(if commands {
+        config
+            .commands
+            .into_iter()
+            .map(|c| HotlistEntry {
+                name: c.name,
+                path: c.command,
+            })
+            .collect()
+    } else {
+        config.hotlist
+    })
+}
+
+/// OK found the list in the config file changed since the dialog opened
+/// (another instance, an editor): Replace saves this one over it and
+/// closes the dialog, Cancel (the default) goes back to it.
+fn ask_replace(
+    commands: bool,
+    commit: OnPress,
+    refocus: FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let question = if commands {
+        "The user commands in the config file were changed since this dialog opened, \
+         in another yagni-commander or an editor. Replace them with yours?"
+    } else {
+        "The hotlist in the config file was changed since this dialog opened, \
+         in another yagni-commander or an editor. Replace it with yours?"
+    };
+    let cancel: OnPress = Rc::new({
+        let refocus = refocus.clone();
+        move |window, cx| {
+            window.close_dialog(cx);
+            let refocus = refocus.clone();
+            window.defer(cx, move |window, cx| refocus.focus(window, cx));
+        }
+    });
+    let replace: OnPress = Rc::new(move |window, cx| {
+        window.close_dialog(cx);
+        commit(window, cx);
+        window.close_dialog(cx);
+    });
+    let buttons = ButtonRow::build([("Cancel", cancel), ("&Replace", replace)], 0, cx);
+    focus_when_open(buttons.focus_handle(cx), window, cx);
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let refocus = refocus.clone();
+        themed_dialog(dialog, cx)
+            .title("Changed elsewhere")
+            .w(crate::zoom::dialog_width(480.0, cx))
+            .close_button(false)
+            .child(question)
+            .footer(buttons.clone())
+            .on_cancel(move |_, window, cx| {
+                let refocus = refocus.clone();
+                window.defer(cx, move |window, cx| refocus.focus(window, cx));
+                true
+            })
+    });
+}
 
 const COMMAND_HELP: &str = "Parameters can go anywhere in a command, also inside a word. Active \
     is the panel you are in, inactive the other one. On \"..\" the entry is the folder itself. \
@@ -627,8 +712,14 @@ fn parameter_cell(
 }
 
 /// The Help button of the user commands' dialog: every parameter, and
-/// some commands that use them.
-fn show_command_help(refocus: FocusHandle, window: &mut Window, cx: &mut App) {
+/// some commands that use them. Its Current values button shows what each
+/// parameter is now.
+fn show_command_help(
+    me: WeakEntity<FileManager>,
+    refocus: FocusHandle,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let list = user_commands::parameters();
     let copied = std::iter::once(COMMAND_HELP.to_owned())
         .chain(list.iter().map(|(name, text)| format!("{name}: {text}")))
@@ -679,13 +770,91 @@ fn show_command_help(refocus: FocusHandle, window: &mut Window, cx: &mut App) {
             .child(div().flex().flex_col().children(examples))
             .into_any_element()
     };
-    show_box(
+    let values: OnPress = Rc::new(move |window, cx| {
+        if let Some(me) = me.upgrade() {
+            let panels = me.read(cx).command_panels(cx);
+            show_command_values(&panels, window, cx);
+        }
+    });
+    show_box_with(
         "Command parameters",
         body,
         copied,
         740.0,
+        Some(("Current &values", values)),
         "Close",
         Some(refocus),
+        window,
+        cx,
+    );
+}
+
+const VALUES_HELP: &str = "What each parameter is now, for the entry under the cursor.";
+const NOT_LOCAL: &str = "not a local folder";
+
+/// A parameter's value as the values box shows it, and whether it is a
+/// value (else a note about it).
+fn value_text(value: &Option<std::ffi::OsString>) -> (String, bool) {
+    match value {
+        None => (format!("({NOT_LOCAL})"), false),
+        Some(value) if value.is_empty() => ("(empty)".to_owned(), false),
+        Some(value) => (value.to_string_lossy().into_owned(), true),
+    }
+}
+
+/// The Help box's Current values: every parameter with its value on
+/// `panels`, over the Help box.
+pub(crate) fn show_command_values(
+    panels: &user_commands::Panels,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let list = user_commands::values(panels);
+    let copied = std::iter::once(VALUES_HELP.to_owned())
+        .chain(list.iter().map(|(name, value)| match value {
+            Some(value) => format!("{name}: {}", value.to_string_lossy()),
+            None => format!("{name}: ({NOT_LOCAL})"),
+        }))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let refocus = window.focused(cx);
+    let body = move |cx: &mut App| {
+        let colors = Theme::get(cx).colors.clone();
+        let rows = list.iter().map(|(name, value)| {
+            let (text, is_value) = value_text(value);
+            let selector = format!("value-{name}");
+            div()
+                .flex()
+                .gap(crate::zoom::rems_from_px(12.0))
+                .child(code_cell(name, 170.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .debug_selector(move || selector.clone())
+                        .when(is_value, |d| {
+                            d.font_family(crate::fonts::MONO_FAMILY).text_sm()
+                        })
+                        .when(!is_value, |d| d.text_color(colors.text_secondary))
+                        .child(text),
+                )
+        });
+        div()
+            .debug_selector(|| "command-values".into())
+            .flex()
+            .flex_col()
+            .gap(crate::zoom::rems_from_px(8.0))
+            .child(VALUES_HELP)
+            .child(div().flex().flex_col().children(rows))
+            .into_any_element()
+    };
+    show_box(
+        "Current values",
+        body,
+        copied,
+        740.0,
+        "Close",
+        refocus,
         window,
         cx,
     );
@@ -723,6 +892,13 @@ mod tests {
         for (command, _) in COMMAND_EXAMPLES {
             assert_eq!(user_commands::validate(command), Ok(()), "{command}");
         }
+    }
+
+    #[test]
+    fn a_missing_or_empty_value_is_shown_as_a_note() {
+        assert_eq!(value_text(&None), ("(not a local folder)".into(), false));
+        assert_eq!(value_text(&Some("".into())), ("(empty)".into(), false));
+        assert_eq!(value_text(&Some("/f/a".into())), ("/f/a".into(), true));
     }
 
     #[test]

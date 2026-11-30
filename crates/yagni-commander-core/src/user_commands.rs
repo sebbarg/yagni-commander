@@ -44,6 +44,23 @@ pub fn parameters() -> Vec<(String, String)> {
         .collect()
 }
 
+/// Every parameter with its value on `panels`, in [`parameters`]' order:
+/// `None` for the other panel's while it is not a local folder.
+pub fn values(panels: &Panels) -> Vec<(String, Option<OsString>)> {
+    [
+        ("active", Some(&panels.active)),
+        ("inactive", panels.inactive.as_ref()),
+    ]
+    .into_iter()
+    .flat_map(|(side, place)| {
+        PARTS.iter().map(move |(name, part, _)| {
+            let value = place.map(|place| place.part(*part).to_owned());
+            (format!("{{{side}_{name}}}"), value)
+        })
+    })
+    .collect()
+}
+
 /// A panel as a command sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
@@ -245,6 +262,31 @@ pub fn prepare(command: &str, panels: &Panels, home: &Path) -> Result<App, &'sta
     })
 }
 
+/// `app`'s program and arguments as one line, for the operation log: each
+/// word as a command would write it, so the line splits back into the same
+/// words. A value that is not UTF-8 is shown lossily.
+pub fn command_line(app: &App) -> String {
+    std::iter::once(&app.program)
+        .chain(&app.args)
+        .map(|word| quoted(&word.to_string_lossy()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// `word` as it is, or in single quotes when it is empty or holds a space,
+/// a quote or a backslash; a `'` inside becomes `'\''`.
+fn quoted(word: &str) -> String {
+    let plain = !word.is_empty()
+        && !word
+            .chars()
+            .any(|c| c.is_whitespace() || matches!(c, '\'' | '"' | '\\'));
+    if plain {
+        word.to_owned()
+    } else {
+        format!("'{}'", word.replace('\'', r"'\''"))
+    }
+}
+
 const TERMINAL_ONLY: &str = "A terminal command takes no parameter but {active_dir}";
 
 /// The `terminal` setting (Ctrl-Shift-T) as a program to start in `dir`:
@@ -363,6 +405,45 @@ mod tests {
         for (name, _) in list {
             assert_eq!(validate(&format!("x {name}")), Ok(()), "{name}");
         }
+    }
+
+    #[test]
+    fn the_values_are_what_a_command_gets() {
+        let p = panels("/f/a.db");
+        let values = values(&p);
+        let names: Vec<_> = parameters().into_iter().map(|(name, _)| name).collect();
+        assert_eq!(
+            values.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(),
+            names
+        );
+        for (name, value) in values {
+            let (_, args) = args_for(&format!("x {name}"), "/f/a.db");
+            assert_eq!(Some(args[0].clone()), value, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_other_panels_values_are_none_while_it_is_not_local() {
+        let mut p = panels("/f/a");
+        p.inactive = None;
+        let values = values(&p);
+        assert_eq!(values[0], ("{active_path}".into(), Some("/f/a".into())));
+        assert!(values[5..].iter().all(|(_, value)| value.is_none()));
+    }
+
+    #[test]
+    fn the_command_line_splits_back_into_the_same_words() {
+        let words = ["/h/bin/x", "a b", "it's", "\"q\"", r"c\d", "", "-n", "{x}"];
+        let app = App {
+            name: "x".into(),
+            default: false,
+            program: words[0].into(),
+            args: os(&words[1..]),
+            dir: "/d".into(),
+        };
+        let line = command_line(&app);
+        assert_eq!(line, r#"/h/bin/x 'a b' 'it'\''s' '"q"' 'c\d' '' -n {x}"#);
+        assert_eq!(split(&line).unwrap(), words);
     }
 
     #[test]

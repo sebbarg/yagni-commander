@@ -201,6 +201,25 @@ pub enum Setting {
 }
 
 impl Setting {
+    /// Its key in the config file.
+    pub fn key(&self) -> &'static str {
+        match self {
+            Setting::Editor(_) => "editor",
+            Setting::Terminal(_) => "terminal",
+            Setting::SharedClipboard(_) => "shared_clipboard",
+            Setting::CaseSensitiveSort(_) => "case_sensitive_sort",
+            Setting::Log(_) => "log",
+            Setting::LogKeepDays(_) => "log_keep_days",
+            Setting::ShowModified(_) => "show_modified",
+            Setting::ShowOwner(_) => "show_owner",
+            Setting::ShowPermissions(_) => "show_permissions",
+            Setting::Icons(_) => "icons",
+            Setting::Git(_) => "git",
+            Setting::CheckUpdates(_) => "check_updates",
+            Setting::Theme(_) => "theme",
+        }
+    }
+
     /// The editor as typed: surrounding spaces dropped, empty means none.
     pub fn editor(text: &str) -> Self {
         let text = text.trim();
@@ -249,6 +268,60 @@ impl Config {
             Setting::CheckUpdates(on) => self.check_updates = *on,
             Setting::Theme(id) => self.theme = Some(id.clone()),
         }
+    }
+
+    /// The file's keys whose values differ in `other`, in the file's order:
+    /// settings by key, `hotlist` and `commands` for the lists. Unknown
+    /// keys don't count.
+    pub fn changed_keys(&self, other: &Config) -> Vec<&'static str> {
+        // Destructured, so a new field can't be left out.
+        let Config {
+            editor,
+            terminal,
+            shared_clipboard,
+            case_sensitive_sort,
+            log,
+            log_keep_days,
+            show_modified,
+            show_owner,
+            show_permissions,
+            icons,
+            git,
+            check_updates,
+            theme,
+            hotlist,
+            commands,
+            ignored: _,
+        } = self;
+        [
+            ("editor", *editor != other.editor),
+            ("terminal", *terminal != other.terminal),
+            (
+                "shared_clipboard",
+                *shared_clipboard != other.shared_clipboard,
+            ),
+            (
+                "case_sensitive_sort",
+                *case_sensitive_sort != other.case_sensitive_sort,
+            ),
+            ("log", *log != other.log),
+            ("log_keep_days", *log_keep_days != other.log_keep_days),
+            ("show_modified", *show_modified != other.show_modified),
+            ("show_owner", *show_owner != other.show_owner),
+            (
+                "show_permissions",
+                *show_permissions != other.show_permissions,
+            ),
+            ("icons", *icons != other.icons),
+            ("git", *git != other.git),
+            ("check_updates", *check_updates != other.check_updates),
+            ("theme", *theme != other.theme),
+            ("hotlist", *hotlist != other.hotlist),
+            ("commands", *commands != other.commands),
+        ]
+        .into_iter()
+        .filter_map(|(key, changed)| changed.then_some(key))
+        .collect()
     }
 
     /// Whether the panels show the column for `key`. Name and Size always.
@@ -303,9 +376,42 @@ pub fn save_setting(path: &Path, setting: &Setting) -> Result<Config, StorageErr
         Setting::Theme(id) => doc["theme"] = toml_edit::value(id.as_str()),
     }
     let text = doc.to_string();
-    let config: Config =
+    let mut config: Config =
         toml::from_str(&text).map_err(|e| StorageError::Parse(path.to_owned(), e))?;
+    config.ignored = unknown_keys(&text);
     storage::write_atomic(path, &text)?;
+    Ok(config)
+}
+
+/// Puts `keys` back as they were in `before` (the file's text earlier),
+/// for the settings dialog's Cancel: a key `before` didn't have is removed,
+/// one it had gets its value back (and its comments, if the key is gone
+/// now). Every other key and table stays as the file has it now, so a
+/// change made meanwhile elsewhere (another window, an editor) survives.
+/// Written only if that changes the file. A broken file, or a broken
+/// `before`, is left alone.
+pub fn restore_settings(path: &Path, before: &str, keys: &[&str]) -> Result<Config, StorageError> {
+    Config::load_or_create(path)?;
+    let text = fs::read_to_string(path).map_err(|e| StorageError::Io(path.to_owned(), e))?;
+    let edit_error = |e: toml_edit::TomlError| StorageError::Edit(path.to_owned(), e.to_string());
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(edit_error)?;
+    let old: toml_edit::DocumentMut = before.parse().map_err(edit_error)?;
+    for key in keys {
+        match (old.as_table().get_key_value(key), doc.get_mut(key)) {
+            (Some((_, item)), Some(now)) => *now = item.clone(),
+            (Some((name, item)), None) => {
+                doc.as_table_mut().insert_formatted(name, item.clone());
+            }
+            (None, _) => remove_keeping_comments(&mut doc, key),
+        }
+    }
+    let restored = doc.to_string();
+    let mut config: Config =
+        toml::from_str(&restored).map_err(|e| StorageError::Parse(path.to_owned(), e))?;
+    config.ignored = unknown_keys(&restored);
+    if restored != text {
+        storage::write_atomic(path, &restored)?;
+    }
     Ok(config)
 }
 
@@ -364,8 +470,9 @@ fn save_tables<'a, const N: usize>(
         doc.insert(key, toml_edit::Item::ArrayOfTables(tables));
     }
     let text = doc.to_string();
-    let config: Config =
+    let mut config: Config =
         toml::from_str(&text).map_err(|e| StorageError::Parse(path.to_owned(), e))?;
+    config.ignored = unknown_keys(&text);
     storage::write_atomic(path, &text)?;
     Ok(config)
 }
@@ -520,6 +627,127 @@ mod tests {
         let config = save_setting(&path, &Setting::editor("vim")).unwrap();
         assert_eq!(config.editor.as_deref(), Some("vim"));
         assert_eq!(config.hotlist, [entry("&Src", "~/src")]);
+    }
+
+    #[test]
+    fn changed_keys_name_every_difference_but_unknown_keys() {
+        let base = Config::default();
+        assert!(base.changed_keys(&base).is_empty());
+        let mut other = base.clone();
+        other.ignored = vec!["zed".into()];
+        assert!(base.changed_keys(&other).is_empty(), "unknown keys");
+        for setting in [
+            Setting::editor("e"),
+            Setting::terminal("t"),
+            Setting::shared_clipboard("h"),
+            Setting::CaseSensitiveSort(true),
+            Setting::Log(true),
+            Setting::LogKeepDays(3),
+            Setting::ShowModified(false),
+            Setting::ShowOwner(false),
+            Setting::ShowPermissions(false),
+            Setting::Icons(false),
+            Setting::Git(false),
+            Setting::CheckUpdates(false),
+            Setting::Theme("classic".into()),
+        ] {
+            let mut other = base.clone();
+            other.set(&setting);
+            assert_eq!(base.changed_keys(&other), [setting.key()]);
+        }
+        let mut other = base.clone();
+        other.icons = false;
+        other.hotlist = vec![entry("a", "/a")];
+        other.commands = vec![UserCommand {
+            name: String::new(),
+            command: "x".into(),
+        }];
+        assert_eq!(base.changed_keys(&other), ["icons", "hotlist", "commands"]);
+    }
+
+    #[test]
+    fn restore_puts_back_the_template_exactly() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        Config::load_or_create(&path).unwrap();
+        save_setting(&path, &Setting::Theme("classic".into())).unwrap();
+        save_setting(&path, &Setting::editor("vim")).unwrap();
+        save_setting(&path, &Setting::Icons(false)).unwrap();
+        let keys = ["theme", "editor", "icons"];
+        let config = restore_settings(&path, TEMPLATE, &keys).unwrap();
+        assert_eq!(config, Config::default());
+        assert_eq!(fs::read_to_string(&path).unwrap(), TEMPLATE);
+    }
+
+    #[test]
+    fn restore_keeps_what_changed_elsewhere() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        let before = "editor = \"vim\"\nicons = true\n";
+        fs::write(&path, before).unwrap();
+        // This dialog: no editor, icons off. Elsewhere: log on, a hotlist.
+        save_setting(&path, &Setting::editor("")).unwrap();
+        save_setting(&path, &Setting::Icons(false)).unwrap();
+        save_setting(&path, &Setting::Log(true)).unwrap();
+        save_hotlist(&path, &[entry("a", "/a")]).unwrap();
+        let config = restore_settings(&path, before, &["editor", "icons"]).unwrap();
+        assert_eq!(config.editor.as_deref(), Some("vim"));
+        assert!(config.icons);
+        assert!(config.log, "changed elsewhere");
+        assert_eq!(config.hotlist, [entry("a", "/a")]);
+        assert_eq!(Config::load_or_create(&path).unwrap(), config);
+    }
+
+    #[test]
+    fn restore_writes_nothing_when_nothing_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        fs::write(&path, "icons = false\nzed = 1\n").unwrap();
+        let mtime = || fs::metadata(&path).unwrap().modified().unwrap();
+        let was = mtime();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let config = restore_settings(&path, "icons = false\n", &["icons"]).unwrap();
+        assert!(!config.icons);
+        assert_eq!(config.ignored, ["zed"]);
+        assert_eq!(mtime(), was);
+    }
+
+    #[test]
+    fn restore_leaves_a_broken_file_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        fs::write(&path, "log = maybe\n").unwrap();
+        assert!(restore_settings(&path, "log = true\n", &["log"]).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "log = maybe\n");
+        fs::write(&path, "log = true\n").unwrap();
+        assert!(restore_settings(&path, "log = [\n", &["log"]).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "log = true\n");
+    }
+
+    #[test]
+    fn every_setting_names_its_key_in_the_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.toml");
+        for setting in [
+            Setting::editor("e"),
+            Setting::terminal("t"),
+            Setting::shared_clipboard("h"),
+            Setting::CaseSensitiveSort(true),
+            Setting::Log(true),
+            Setting::LogKeepDays(3),
+            Setting::ShowModified(false),
+            Setting::ShowOwner(false),
+            Setting::ShowPermissions(false),
+            Setting::Icons(false),
+            Setting::Git(false),
+            Setting::CheckUpdates(false),
+            Setting::Theme("classic".into()),
+        ] {
+            fs::write(&path, "").unwrap();
+            save_setting(&path, &setting).unwrap();
+            let text = fs::read_to_string(&path).unwrap();
+            assert!(text.starts_with(&format!("{} = ", setting.key())), "{text}");
+        }
     }
 
     #[test]

@@ -12,15 +12,15 @@ use gpui_kit::{
 use yagni_commander_core::{Commander, SortKey};
 
 use crate::actions::{
-    About, Back, CheckForUpdates, CloseTab, CompareContents, Connect, Copy, CopyFiles, CopyHere,
-    CopyName, CopyParentPath, CountFolderSizes, CutFiles, Delete, DeselectAll, DeselectGroup,
-    DeselectSameExtension, DirectoryHotlist, Edit, EditNewFile, Extract, FindFiles, FolderHistory,
-    Forward, GoToConfig, GoToLog, InvertSelection, MakeDirectory, MountsLeft, MountsRight, Move,
-    NewTab, NextTab, OpenSettings, OpenTerminal, OpenWith, Pack, PasteFiles, PrevTab,
-    PushSharedClipboard, Quit, Reload, Rename, SelectAll, SelectGroup, SelectSameExtension,
-    SharedClipboard, ShowProperties, SortByModified, SortByName, SortByOwner, SortByPermissions,
-    SortBySize, SwapPanels, SyncOtherPanel, ToggleHidden, Trash, UserCommands, View, ZoomIn,
-    ZoomOut, ZoomReset,
+    About, Back, CheckForUpdates, CloseTab, CompareContents, Connect, Copy, CopyFiles,
+    CopyFolderPath, CopyHere, CopyName, CountFolderSizes, CutFiles, Delete, DeselectAll,
+    DeselectGroup, DeselectSameExtension, DirectoryHotlist, Edit, EditNewFile, Extract, FindFiles,
+    FolderHistory, Forward, GoToConfig, GoToLog, InvertSelection, MakeDirectory, MountsLeft,
+    MountsRight, Move, NewTab, NextTab, OpenSettings, OpenTerminal, OpenWith, Pack, PasteFiles,
+    PrevTab, PushSharedClipboard, Quit, Reload, Rename, SelectAll, SelectGroup,
+    SelectSameExtension, SharedClipboard, ShowProperties, SortByModified, SortByName, SortByOwner,
+    SortByPermissions, SortBySize, SwapPanels, SyncOtherPanel, ToggleHidden, Trash, UserCommands,
+    View, ZoomIn, ZoomOut, ZoomReset,
 };
 
 pub enum MenuEntry {
@@ -170,7 +170,7 @@ pub fn menus(state: MenuState, mac: bool) -> Vec<MenuDef> {
         item("Cut files", CutFiles),
         item("Paste files", PasteFiles),
         item("Copy name", CopyName),
-        item("Copy parent path", CopyParentPath),
+        item("Copy folder path", CopyFolderPath),
         item("Properties...", ShowProperties),
     ];
     if !mac {
@@ -443,7 +443,7 @@ mod tests {
                 "Cut files",
                 "Paste files",
                 "Copy name",
-                "Copy parent path",
+                "Copy folder path",
                 "Properties...",
                 "-",
                 "Settings...",

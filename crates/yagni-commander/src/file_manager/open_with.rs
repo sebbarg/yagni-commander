@@ -15,6 +15,7 @@ use gpui_kit::{
     Window, anchored, deferred, div, px,
 };
 use yagni_commander_core::apps::{self, App, Found};
+use yagni_commander_core::oplog::OperationLog;
 use yagni_commander_core::user_commands::{self, Panels, Place};
 use yagni_commander_core::{EntryKind, Side};
 
@@ -158,7 +159,7 @@ impl FileManager {
     fn on_open_with(&mut self, event: &OpenWithEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.close_open_with(window, cx);
         if let OpenWithEvent::Pick(app) = event {
-            self.start_app(app.clone(), window, cx);
+            self.start_app(app.clone(), None, window, cx);
         }
     }
 
@@ -170,6 +171,21 @@ impl FileManager {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let panels = self.command_panels(cx);
+        match user_commands::prepare(command, &panels, self.commander.read(cx).home()) {
+            Ok(app) => {
+                let log = self.commander.read(cx).log().cloned();
+                self.start_app(app, log, window, cx);
+            }
+            Err(why) => {
+                let refocus = Some(self.focus.clone());
+                show_error("Cannot run command", why, refocus, window, cx);
+            }
+        }
+    }
+
+    /// What a user command runs on now: the cursor entries and folders.
+    pub(crate) fn command_panels(&self, cx: &gpui_kit::App) -> Panels {
         let commander = self.commander.read(cx);
         let panel = commander.panel(commander.active());
         let other = commander.panel(commander.active().other());
@@ -178,7 +194,7 @@ impl FileManager {
             (Some(cursor), Some(parent)) if cursor.kind != EntryKind::Parent => parent.to_owned(),
             _ => entry.clone(),
         };
-        let panels = Panels {
+        Panels {
             active: Place {
                 entry,
                 dir: panel.path().to_owned(),
@@ -188,21 +204,31 @@ impl FileManager {
                 dir: other.path().to_owned(),
             }),
             cwd,
-        };
-        match user_commands::prepare(command, &panels, commander.home()) {
-            Ok(app) => self.start_app(app, window, cx),
-            Err(why) => {
-                let refocus = Some(self.focus.clone());
-                show_error("Cannot run command", why, refocus, window, cx);
-            }
         }
     }
 
-    /// Starts `app` on a thread (its folder could be on a dead mount).
-    fn start_app(&mut self, app: App, window: &mut Window, cx: &mut Context<Self>) {
+    /// Starts `app` on a thread (its folder could be on a dead mount). With
+    /// a `log` (user commands), the program and its filled-in arguments go
+    /// into the operation log, or why it didn't start.
+    pub(super) fn start_app(
+        &mut self,
+        app: App,
+        log: Option<Arc<OperationLog>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let (failed, failure) = std::sync::mpsc::channel::<String>();
         std::thread::spawn(move || {
-            if let Err(e) = apps::start(&app) {
+            let started = apps::start(&app);
+            if let Some(log) = log {
+                let line = user_commands::command_line(&app);
+                let dir = app.dir.display();
+                match &started {
+                    Ok(()) => log.write(format_args!("command {line} (in {dir})")),
+                    Err(e) => log.write(format_args!("command failed {line} (in {dir}): {e}")),
+                }
+            }
+            if let Err(e) = started {
                 let _ = failed.send(e.to_string());
             }
         });

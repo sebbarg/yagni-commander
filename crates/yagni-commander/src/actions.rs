@@ -72,7 +72,7 @@ actions!(
         /// Ctrl-Shift-C: copy the name of the entry under the cursor.
         CopyName,
         /// Ctrl-Alt-C: copy the folder holding the entry under the cursor.
-        CopyParentPath,
+        CopyFolderPath,
         MakeDirectory,
         Copy,
         Move,
@@ -482,7 +482,7 @@ pub fn bind_keys_for(cx: &mut App, mac: bool) {
             KeyBinding::new("shift-insert", PasteFiles, context),
             KeyBinding::new("ctrl-v", PasteFiles, context),
             KeyBinding::new("ctrl-shift-c", CopyName, context),
-            KeyBinding::new("ctrl-alt-c", CopyParentPath, context),
+            KeyBinding::new("ctrl-alt-c", CopyFolderPath, context),
             KeyBinding::new("f2", Rename, context),
             KeyBinding::new("f3", View, context),
             KeyBinding::new("f4", Edit, context),

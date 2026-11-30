@@ -33,7 +33,7 @@ mod watch;
 
 use crate::actions::{
     About, Activate, Back, CancelSearch, CheckForUpdates, CloseTab, CompareContents, Connect, Copy,
-    CopyFiles, CopyHere, CopyName, CopyParentPath, CountFolderSizes, CursorDown, CursorEnd,
+    CopyFiles, CopyFolderPath, CopyHere, CopyName, CountFolderSizes, CursorDown, CursorEnd,
     CursorHome, CursorUp, CutFiles, CycleTheme, Delete, DeselectAll, DeselectGroup,
     DeselectSameExtension, DirectoryHotlist, Edit, EditNewFile, Extract, FILE_MANAGER_CONTEXT,
     FindFiles, FolderHistory, Forward, GoToConfig, GoToLog, GoUp, InvertSelection, MakeDirectory,
@@ -154,8 +154,14 @@ pub struct FileManager {
     /// Where the watchers report changes; tests report through it by hand.
     #[cfg(test)]
     changes: futures::channel::mpsc::UnboundedSender<yagni_commander_core::watch::Report>,
+    /// Watches the config file's folder, for changes made by another
+    /// instance or an editor; `None` in tests, which call
+    /// `config_changed`.
+    config_watcher: Option<yagni_commander_core::watch::PanelWatcher>,
     /// The open settings dialog's view.
     pub(crate) settings: Option<Entity<crate::settings_dialog::SettingsView>>,
+    /// The keys the open settings dialog changed, for its Cancel.
+    pub(crate) settings_keys: Vec<&'static str>,
     /// Where the operation log goes. Tests replace it.
     pub(crate) log_dir: Option<PathBuf>,
     /// The state file, for Help > Go to operation log without a log file.
@@ -345,7 +351,7 @@ impl FileManager {
         AppState::remember_panels(&commander, cx);
 
         let (changes, received) = futures::channel::mpsc::unbounded();
-        let this = Self {
+        let mut this = Self {
             commander,
             left,
             right,
@@ -374,7 +380,9 @@ impl FileManager {
             git: git::Heads::new(!cfg!(test)),
             #[cfg(test)]
             changes,
+            config_watcher: None,
             settings: None,
+            settings_keys: Vec::new(),
             log_dir: yagni_commander_core::storage::log_dir(),
             state_file: yagni_commander_core::storage::state_file(),
             temp_dir: None,
@@ -406,6 +414,9 @@ impl FileManager {
         };
         this.update_title(window, cx);
         Self::receive_changes(received, window, cx);
+        if !cfg!(test) {
+            this.watch_config(window, cx);
+        }
         // Startup's reads: the observer above starts them.
         this.commander.update(cx, |_, cx| cx.notify());
         this
@@ -660,6 +671,9 @@ impl FileManager {
         if cx.global::<CurrentConfig>().problem.is_some() {
             return;
         }
+        if !self.settings_keys.contains(&setting.key()) {
+            self.settings_keys.push(setting.key());
+        }
         if let Err(message) = self.save_setting(&setting, cx) {
             // Deferred: a save on close runs while the settings dialog
             // is being closed, which would close this error box instead.
@@ -876,11 +890,74 @@ impl FileManager {
         let Some(path) = cx.global::<CurrentConfig>().path.clone() else {
             return;
         };
-        match Config::load_or_create(&path) {
+        self.use_loaded(Config::load_or_create(&path), true, cx);
+    }
+
+    /// The config file changed on disk (another instance saved it, or an
+    /// editor): applied like Ctrl-R, unless it holds the settings already
+    /// in use, as after this instance's own saves. The operation log gets
+    /// the keys that changed (never their values), or why the file is
+    /// ignored. A file that is gone is
+    /// left so (Ctrl-R would write the template). The unknown keys' notice
+    /// shows only when they changed, since another version sharing the
+    /// file keeps them there.
+    pub(crate) fn config_changed(&mut self, cx: &mut Context<Self>) {
+        let current = cx.global::<CurrentConfig>();
+        let Some(path) = current.path.clone() else {
+            return;
+        };
+        if !path.exists() {
+            return;
+        }
+        let loaded = Config::load_or_create(&path);
+        let line = match &loaded {
+            Ok(config) if current.problem.is_none() && *config == current.config => return,
+            Ok(config) => match current.config.changed_keys(config) {
+                keys if !keys.is_empty() => {
+                    Some(format!("config changed elsewhere: {}", keys.join(", ")))
+                }
+                _ if current.problem.is_some() => Some("config in use again".to_owned()),
+                // Only the unknown keys changed.
+                _ => None,
+            },
+            Err(e) => {
+                let problem = format!("Config ignored: {e}");
+                // Still broken in the same way: said already.
+                if current.problem.as_ref() == Some(&problem) {
+                    return;
+                }
+                Some(format!(
+                    "config ignored: {}",
+                    self_update::one_line(&e.to_string())
+                ))
+            }
+        };
+        let new_ignored = loaded
+            .as_ref()
+            .is_ok_and(|config| config.ignored != current.config.ignored);
+        // The log in use before or, if it was off, after: a change that
+        // turns it on or off is logged either way.
+        let before = self.commander.read(cx).log().cloned();
+        self.use_loaded(loaded, new_ignored, cx);
+        let after = self.commander.read(cx).log().cloned();
+        if let (Some(log), Some(line)) = (before.or(after), line) {
+            log.write(line);
+        }
+    }
+
+    /// A config just read: applied, or, if it doesn't parse, the settings
+    /// stay and the status line says why.
+    fn use_loaded(
+        &mut self,
+        loaded: Result<Config, yagni_commander_core::storage::StorageError>,
+        notice_ignored: bool,
+        cx: &mut Context<Self>,
+    ) {
+        match loaded {
             Ok(config) => {
                 cx.global_mut::<CurrentConfig>().problem = None;
                 // Before applying: its own notices matter more.
-                if let Some(ignored) = config.ignored_notice() {
+                if notice_ignored && let Some(ignored) = config.ignored_notice() {
                     self.notice = Some(ignored.into());
                 }
                 self.apply_config(config, cx);
@@ -1238,7 +1315,7 @@ impl Render for FileManager {
             )
             .on_action(cx.listener(|this, _: &PasteFiles, window, cx| this.paste_files(window, cx)))
             .on_action(cx.listener(|this, _: &CopyName, _, cx| this.copy_name(cx)))
-            .on_action(cx.listener(|this, _: &CopyParentPath, _, cx| this.copy_parent_path(cx)))
+            .on_action(cx.listener(|this, _: &CopyFolderPath, _, cx| this.copy_folder_path(cx)))
             .on_action(cx.listener(|this, _: &View, window, cx| this.view_file(window, cx)))
             .on_action(cx.listener(|this, _: &OpenWith, window, cx| this.open_with(window, cx)))
             .on_action(
