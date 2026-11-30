@@ -3,7 +3,7 @@
 //! `remote::with_session`, so the connection, its questions and the shared
 //! session are those of remote folders; the result comes back over a std
 //! channel polled every `OPENER_POLL`, like Open with's lookup. The items
-//! show in a dialog: the list ([`SharedClipList`]) and View, Delete,
+//! show in a dialog: the list ([`SharedClipList`]) and View, Delete, Cut,
 //! Close, Copy.
 
 use std::io;
@@ -244,19 +244,22 @@ impl FileManager {
                 window.defer(cx, move |window, cx| focus.focus(window, cx));
             })
         };
-        // Copy: the highlighted item to the system clipboard. Returns
-        // whether the dialog closes.
+        // Copy (`cut` false) and Cut: the highlighted item to the system
+        // clipboard, Cut then deletes it on the host. Returns whether the
+        // dialog closes.
         let copy = {
             let (me, list, close, host) = (me.clone(), list.clone(), close.clone(), host.clone());
-            Rc::new(move |window: &mut Window, cx: &mut App| -> bool {
-                let Some(name) = list.read(cx).current() else {
-                    return false;
-                };
-                close(window, cx);
-                let host = host.clone();
-                let _ = me.update(cx, |fm, cx| fm.copy_shared(&host, name, window, cx));
-                true
-            })
+            Rc::new(
+                move |cut: bool, window: &mut Window, cx: &mut App| -> bool {
+                    let Some(name) = list.read(cx).current() else {
+                        return false;
+                    };
+                    close(window, cx);
+                    let host = host.clone();
+                    let _ = me.update(cx, |fm, cx| fm.copy_shared(&host, name, cut, window, cx));
+                    true
+                },
+            )
         };
         let view_button: OnPress = Rc::new({
             let (me, list, host) = (me.clone(), list.clone(), host.clone());
@@ -270,6 +273,14 @@ impl FileManager {
             let list = list.clone();
             move |_, cx| list.update(cx, |list, cx| list.remove(cx))
         });
+        let cut_button: OnPress = Rc::new({
+            let copy = copy.clone();
+            move |window, cx| {
+                if copy(true, window, cx) {
+                    window.close_dialog(cx);
+                }
+            }
+        });
         let close_button: OnPress = Rc::new({
             let close = close.clone();
             move |window, cx| {
@@ -280,7 +291,7 @@ impl FileManager {
         let copy_button: OnPress = Rc::new({
             let copy = copy.clone();
             move |window, cx| {
-                if copy(window, cx) {
+                if copy(false, window, cx) {
                     window.close_dialog(cx);
                 }
             }
@@ -289,10 +300,11 @@ impl FileManager {
             [
                 ("&View", view_button),
                 ("&Delete", delete_button),
+                ("Cu&t", cut_button),
                 ("Close", close_button),
                 ("Copy", copy_button),
             ],
-            3,
+            4,
             cx,
         );
         let events = cx.subscribe_in(&list, window, {
@@ -303,7 +315,7 @@ impl FileManager {
                     this.remove_shared(&host, name.clone(), window, cx);
                     if list.read(cx).len() == 0 {
                         buttons.update(cx, |row, cx| {
-                            for button in [0, 1, 3] {
+                            for button in [0, 1, 2, 4] {
                                 row.set_enabled(button, false);
                             }
                             cx.notify();
@@ -315,7 +327,7 @@ impl FileManager {
                 SharedClipEvent::Pick => {
                     let copy = copy.clone();
                     window.defer(cx, move |window, cx| {
-                        if copy(window, cx) {
+                        if copy(false, window, cx) {
                             window.close_dialog(cx);
                         }
                     });
@@ -331,11 +343,11 @@ impl FileManager {
                 .title(TITLE)
                 .w(crate::zoom::dialog_width(640.0, cx))
                 .close_button(false)
-                // Alt-V and Alt-D from the list too.
+                // Alt-V, Alt-D and Alt-T from the list too.
                 .child(dialog_keys(div().child(list.clone()), &buttons, None))
                 .footer(buttons.clone())
                 // Enter in the list.
-                .on_ok(move |_, window, cx| copy(window, cx))
+                .on_ok(move |_, window, cx| copy(false, window, cx))
                 .on_cancel(move |_, window, cx| {
                     close(window, cx);
                     true
@@ -343,26 +355,45 @@ impl FileManager {
         });
     }
 
-    /// Fetches item `name` and puts it on the system clipboard.
+    /// Fetches item `name` and puts it on the system clipboard; `cut`
+    /// then deletes it on the host, only once it was read.
     fn copy_shared(
         &mut self,
         host: &str,
         name: Vec<u8>,
+        cut: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let label = host.to_owned();
-        let progress = self.start_progress(format!("Copying from {host}..."), cx);
+        let (doing, done) = if cut {
+            ("Cutting", "Cut")
+        } else {
+            ("Copying", "Copied")
+        };
+        let progress = self.start_progress(format!("{doing} from {host}..."), cx);
         self.on_host(
             host,
-            move |client, dir| shared_clip::fetch(client, dir, &name),
+            move |client, dir| {
+                let text = shared_clip::fetch(client, dir, &name)?;
+                // The text is kept even if the delete fails.
+                let removed = if cut {
+                    shared_clip::remove(client, dir, &name)
+                } else {
+                    Ok(())
+                };
+                Ok((text, removed))
+            },
             move |this, result, window, cx| {
                 this.end_progress(&progress, cx);
                 match result {
-                    Ok(text) => {
+                    Ok((text, removed)) => {
                         cx.write_to_clipboard(ClipboardItem::new_string(text));
-                        this.shared.status = Some(format!("Copied from {label}").into());
+                        this.shared.status = Some(format!("{done} from {label}").into());
                         cx.notify();
+                        if let Err(e) = removed {
+                            this.shared_error(e.to_string(), None, window, cx);
+                        }
                     }
                     Err(e) => this.shared_error(e.to_string(), None, window, cx),
                 }

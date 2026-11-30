@@ -1081,7 +1081,7 @@ keys Return
 check "Ctrl-Shift-T copied the ssh command" clipboard "ssh -t smokehost 'cd $remote; exec \"\$SHELL\" -l'"
 check "and started the terminal in home" has "$work/terminal-ran-in" "$HOME"
 
-echo "shared clipboard: Ctrl-K Ctrl-C pushes the text, Ctrl-K Ctrl-V lists and copies it back"
+echo "shared clipboard: Ctrl-K Ctrl-C pushes the text, Ctrl-K Ctrl-V lists and copies it back, Cut takes it"
 clip=$remote/.local/share/yagni-commander/clipboard
 printf 'shared smoke text' | xclip -selection clipboard
 keys ctrl+k ctrl+c
@@ -1102,6 +1102,13 @@ xdotool windowfocus "$window"
 sleep 0.5
 keys Return
 check "Ctrl-K Ctrl-V copied it back" clipboard "shared smoke text"
+printf 'something else' | xclip -selection clipboard
+keys ctrl+k ctrl+v
+sleep 0.5
+keys alt+t
+check "Cut copied it" clipboard "shared smoke text"
+check "and deleted it on the host" bash -c "! compgen -G '$clip/*.txt'"
+shot 13g-shared-cut
 # Closing it brings its right neighbor (docs) to the front; back one.
 keys ctrl+w ctrl+shift+Tab
 check "the local tab it was opened from, in front again" title_is "$left"

@@ -11919,6 +11919,31 @@ mod shared_clipboard {
     }
 
     #[gpui_kit::test]
+    fn cut_copies_the_item_and_then_deletes_it(cx: &mut TestAppContext) {
+        let (_tmp, dir, _cfg, cx) = with_host(cx);
+        push("first", 1, &dir, cx);
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        push("second", 2, &dir, cx);
+        let oldest = items(&dir)[0].clone();
+        cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("other".into()));
+        list_dialog(cx);
+        click(cx, "button-Cut", 1);
+        assert_eq!(progress(cx).as_deref(), Some("Cutting from test-host..."));
+        assert_eq!(rows(cx), None, "the dialog closed");
+        wait_until(cx, |cx| status(cx).as_deref() == Some("Cut from test-host"));
+        assert_eq!(clipboard_text(cx).as_deref(), Some("second"));
+        assert_eq!(items(&dir), [oldest], "the newest is gone on the host");
+        // Alt-T from the list.
+        list_dialog(cx);
+        cx.simulate_keystrokes("alt-t");
+        wait_until(cx, |cx| clipboard_text(cx).as_deref() == Some("first"));
+        assert!(items(&dir).is_empty());
+        let fm = file_manager(cx);
+        let focused = cx.update(|window, cx| fm.read(cx).focus.is_focused(window));
+        assert!(focused, "focus is back on the panels");
+    }
+
+    #[gpui_kit::test]
     fn the_newest_comes_first_and_del_removes(cx: &mut TestAppContext) {
         let (_tmp, dir, _cfg, cx) = with_host(cx);
         push("first", 1, &dir, cx);
@@ -11951,6 +11976,9 @@ mod shared_clipboard {
         assert_eq!(rows(cx), Some(0), "Enter copies nothing");
         cx.simulate_keystrokes("f3");
         assert_eq!(progress(cx), None, "F3 views nothing");
+        cx.simulate_keystrokes("alt-t");
+        assert_eq!(progress(cx), None, "Alt-T cuts nothing");
+        assert_eq!(rows(cx), Some(0));
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert_eq!(rows(cx), None);
@@ -12106,6 +12134,7 @@ mod shared_clipboard {
         let order = [
             "button:View",
             "button:Delete",
+            "button:Cut",
             "button:Close",
             "button:Copy",
             "list",
@@ -12114,6 +12143,7 @@ mod shared_clipboard {
         let back = [
             "button:Copy",
             "button:Close",
+            "button:Cut",
             "button:Delete",
             "button:View",
             "list",
