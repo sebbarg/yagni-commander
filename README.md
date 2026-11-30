@@ -140,7 +140,7 @@ Do this on every machine that should share, with each logging in to the server a
 **Using it.**
 
 1. Copy some text in any application.
-2. Switch to yagni-commander and press Ctrl-K Ctrl-C (or Commands > Push to shared clipboard). The status line says "Pushing to myserver...", then "Pushed to myserver".
+2. Switch to yagni-commander and press Ctrl-K Ctrl-C (or Commands > Push to shared clipboard). The status line says "Pushing clipboard to myserver...", then "Pushed clipboard to myserver".
 3. On the other machine, press Ctrl-K Ctrl-V (or Commands > Shared clipboard...). A dialog lists the items, newest first, each with its first line, the machine it came from and its age.
 4. Pick one with the arrow keys and press Enter (or Copy, or double-click it). It is on your clipboard, ready to paste anywhere.
 

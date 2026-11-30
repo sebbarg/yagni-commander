@@ -40,7 +40,7 @@ pub(crate) struct SharedClip {
     /// The status line's word on the last push or pick, until the next
     /// command.
     pub status: Option<SharedString>,
-    /// What runs on the host now ("Pushing to box..."), shown before
+    /// What runs on the host now ("Pushing clipboard to box..."), shown before
     /// `status` and kept through other commands until the step ends.
     pub progress: Option<SharedString>,
     /// The open dialog's list.
