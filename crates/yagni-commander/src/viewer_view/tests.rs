@@ -3197,9 +3197,19 @@ mod source_mode {
         }
 
         #[gpui_kit::test]
-        fn plain_text_picked_stays_in_source_mode_and_opens_such_files_as_text(
-            cx: &mut TestAppContext,
-        ) {
+        fn a_pick_on_a_file_with_a_grammar_is_for_that_viewer_only(cx: &mut TestAppContext) {
+            let (tmp, viewer, mut vcx) = view_named("main.rs", RUST, None, cx);
+            settle(&viewer, &mut vcx);
+            vcx.simulate_keystrokes("l g o enter");
+            assert_eq!(shown_language(&viewer, &mut vcx), Some("Go"));
+
+            let (other, mut ocx) = open_another(tmp.path(), "lib.rs", RUST, cx);
+            assert_eq!(shown_language(&other, &mut ocx), Some("Rust"));
+            assert!(has(&colored(&other, &mut ocx), "fn", "keyword"));
+        }
+
+        #[gpui_kit::test]
+        fn plain_text_picked_stays_in_source_mode(cx: &mut TestAppContext) {
             let (tmp, viewer, mut vcx) = view_named("main.rs", RUST, None, cx);
             settle(&viewer, &mut vcx);
             vcx.simulate_keystrokes("l p l enter");
@@ -3210,13 +3220,28 @@ mod source_mode {
             assert_eq!(popup(&viewer, &mut vcx), Some(0));
             vcx.simulate_keystrokes("escape");
 
+            // Not remembered: `.rs` gives a grammar.
             let (other, mut ocx) = open_another(tmp.path(), "lib.rs", RUST, cx);
+            assert_eq!(shown_language(&other, &mut ocx), Some("Rust"));
+        }
+
+        #[gpui_kit::test]
+        fn plain_text_picked_opens_such_files_as_text(cx: &mut TestAppContext) {
+            // `.config` gives no grammar; the XML declaration does.
+            const XML: &[u8] = b"<?xml version=\"1.0\"?>\n<a b=\"c\"/>\n";
+            let (tmp, viewer, mut vcx) = view_named("web.config", XML, None, cx);
+            settle(&viewer, &mut vcx);
+            assert_eq!(shown_language(&viewer, &mut vcx), Some("XML"));
+            vcx.simulate_keystrokes("l p l enter");
+            assert_eq!(shown_language(&viewer, &mut vcx), Some("Plain text"));
+
+            let (other, mut ocx) = open_another(tmp.path(), "app.config", XML, cx);
             assert_eq!(shown_language(&other, &mut ocx), None, "text mode");
             ocx.simulate_keystrokes("s");
             assert_eq!(
                 shown_language(&other, &mut ocx),
-                Some("Rust"),
-                "by its name"
+                Some("XML"),
+                "by its first line"
             );
         }
 

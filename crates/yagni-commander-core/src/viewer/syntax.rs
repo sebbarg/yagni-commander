@@ -195,19 +195,26 @@ const INTERPRETERS: &[(&str, &str)] = &[
 /// (only without an extension), then an XML declaration (any name the
 /// extensions don't know: `web.config`, `notes.txt`).
 pub fn language(name: &str, first_line: &[u8]) -> Option<&'static str> {
-    if let Some(&(_, lang)) = NAMES.iter().find(|(n, _)| *n == name) {
+    if let Some(lang) = named_language(name) {
         return Some(lang);
     }
     let by_start = match extension(name) {
-        Some(ext) => {
-            if let Some(&(_, lang)) = EXTENSIONS.iter().find(|(e, _)| *e == ext) {
-                return Some(lang);
-            }
-            None
-        }
+        Some(_) => None,
         None => interpreter(first_line),
     };
     by_start.or_else(|| is_xml_declaration(first_line).then_some("xml"))
+}
+
+/// The grammar the name alone gives: the whole name, then the extension.
+fn named_language(name: &str) -> Option<&'static str> {
+    if let Some(&(_, lang)) = NAMES.iter().find(|(n, _)| *n == name) {
+        return Some(lang);
+    }
+    let ext = extension(name)?;
+    EXTENSIONS
+        .iter()
+        .find(|(e, _)| *e == ext)
+        .map(|&(_, lang)| lang)
 }
 
 /// Whether the text starts with `<?xml` (after a byte order mark).
@@ -220,9 +227,14 @@ fn is_xml_declaration(first_line: &[u8]) -> bool {
 
 /// What a grammar picked by hand is remembered by for the session: the
 /// extension, lowercase (`main.RS` is `rs`), else the whole name
-/// (`Dockerfile`, `.bashrc`), as `language` reads them.
-pub fn pick_key(name: &str) -> String {
-    extension(name).unwrap_or_else(|| name.to_owned())
+/// (`README`, `.gitignore`), as `language` reads them. `None` when the name
+/// alone gives a grammar (`main.rs`, `Dockerfile`): a pick there is for that
+/// file only, so it is not remembered (owner, 2026-12-01).
+pub fn pick_key(name: &str) -> Option<String> {
+    if named_language(name).is_some() {
+        return None;
+    }
+    Some(extension(name).unwrap_or_else(|| name.to_owned()))
 }
 
 /// `name`'s extension, lowercase; a dot file's first dot doesn't count.
@@ -395,12 +407,27 @@ mod tests {
 
     #[test]
     fn picks_are_remembered_by_extension_else_by_name() {
-        assert_eq!(pick_key("main.RS"), "rs");
-        assert_eq!(pick_key("a.tar.gz"), "gz");
-        assert_eq!(pick_key(".eslintrc.json"), "json");
-        assert_eq!(pick_key("Dockerfile"), "Dockerfile");
-        assert_eq!(pick_key(".bashrc"), ".bashrc");
-        assert_eq!(pick_key("README"), "README");
+        assert_eq!(pick_key("notes.TXT").as_deref(), Some("txt"));
+        assert_eq!(pick_key("a.tar.gz").as_deref(), Some("gz"));
+        assert_eq!(pick_key(".eslintrc.bak").as_deref(), Some("bak"));
+        assert_eq!(pick_key(".gitignore").as_deref(), Some(".gitignore"));
+        assert_eq!(pick_key("README").as_deref(), Some("README"));
+        // An XML declaration or a `#!` line doesn't count: only the name.
+        assert_eq!(pick_key("web.config").as_deref(), Some("config"));
+        assert_eq!(pick_key("deploy").as_deref(), Some("deploy"));
+    }
+
+    #[test]
+    fn picks_are_not_remembered_where_the_name_gives_a_grammar() {
+        for name in [
+            "main.RS",
+            "foo.cs",
+            ".eslintrc.json",
+            "Dockerfile",
+            ".bashrc",
+        ] {
+            assert_eq!(pick_key(name), None, "{name}");
+        }
     }
 
     #[test]

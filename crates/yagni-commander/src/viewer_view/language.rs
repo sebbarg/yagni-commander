@@ -2,7 +2,9 @@
 //! the grammar picked by hand. A popup lists Plain text and every grammar, searched by typing;
 //! the pick shows at once and is remembered for the session by the file's extension, else its
 //! whole name (core `viewer::pick_key`), so the next viewer of such a file
-//! opens with it (owner, 2026-11-17: never saved).
+//! opens with it (owner, 2026-11-17: never saved). Only for names that give
+//! no grammar themselves (owner, 2026-12-01): a pick on `foo.cs` is for that
+//! viewer only.
 
 use std::collections::HashMap;
 
@@ -25,8 +27,8 @@ const ROW_HEIGHT: f32 = 26.0;
 /// The first row: no grammar.
 pub(super) const PLAIN: &str = "Plain text";
 
-/// The grammars picked by hand this session, by `pick_key`; `None` is
-/// Plain text.
+/// The grammars picked by hand this session, by `pick_key` (names without
+/// a grammar of their own); `None` is Plain text.
 #[derive(Default)]
 pub struct Picks(HashMap<String, Option<&'static str>>);
 
@@ -36,14 +38,16 @@ impl Picks {
     /// The pick for a file named `name`, if one was made: `Some(None)` is
     /// Plain text.
     pub(super) fn of(name: &str, cx: &gpui_kit::App) -> Option<Option<&'static str>> {
+        let key = pick_key(name)?;
         cx.try_global::<Self>()
-            .and_then(|picks| picks.0.get(&pick_key(name)).copied())
+            .and_then(|picks| picks.0.get(&key).copied())
     }
 
+    /// Remembers a pick, unless the name gives a grammar itself.
     fn remember(name: &str, language: Option<&'static str>, cx: &mut gpui_kit::App) {
-        cx.default_global::<Self>()
-            .0
-            .insert(pick_key(name), language);
+        if let Some(key) = pick_key(name) {
+            cx.default_global::<Self>().0.insert(key, language);
+        }
     }
 }
 
