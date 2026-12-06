@@ -91,7 +91,7 @@ name = "&SQLite"
 command = "sqlitebrowser {active_path}"
 ```
 
-Nothing is added to a command by itself, so use a parameter to pass the file. The parameters are `{active_path}`, `{active_name}`, `{active_stem}`, `{active_ext}` and `{active_dir}`, and the same with `inactive_` for the other panel (the Help button in Configure lists them). The command runs without a shell. On a Mac, use for example `open -a "DB Browser for SQLite" {active_path}`.
+Nothing is added to a command by itself, so use a parameter to pass the file. The parameters are `{active_path}`, `{active_name}`, `{active_stem}`, `{active_ext}` and `{active_dir}`, and the same with `inactive_` for the other panel, or `left_` and `right_` for that side whichever is active, as in `meld {left_path} {right_path}` (the Help button in Configure lists them). The command runs without a shell. On a Mac, use for example `open -a "DB Browser for SQLite" {active_path}`.
 
 A program that runs in a terminal, such as lazygit, needs a terminal to run in: start one with the program, for example `wezterm start --cwd {active_path} lazygit` or `kitty --directory {active_path} lazygit`. When a command needs a shell (`&&`, pipes), pass the path as an argument rather than writing it into the script, so a file name can't run code: `sh -c 'cd "$1" && lazygit' sh {active_path}`.
 

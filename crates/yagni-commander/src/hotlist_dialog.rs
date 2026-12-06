@@ -11,11 +11,12 @@ use std::rc::Rc;
 
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::{
     App, AppContext, ClipboardItem, Context, Entity, FocusHandle, Focusable, HighlightStyle,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, StyledText, Subscription, UnderlineStyle, WeakEntity,
-    Window, div, prelude::FluentBuilder, px,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement, Styled, StyledText, Subscription, UnderlineStyle,
+    WeakEntity, Window, div, prelude::FluentBuilder, px,
 };
 use yagni_commander_core::config::UserCommand;
 use yagni_commander_core::hotlist::{self, HotlistEntry};
@@ -644,8 +645,12 @@ fn ask_replace(
 }
 
 const COMMAND_HELP: &str = "Parameters can go anywhere in a command, also inside a word. Active \
-    is the panel you are in, inactive the other one. On \"..\" the entry is the folder itself. \
-    Nothing is added to a command by itself, so without a parameter it gets no file. Click a parameter to copy it.";
+    is the panel you are in, inactive the other one; left and right are that side's panel, \
+    whichever is active. On \"..\" the entry is the folder itself. Nothing is added to a command \
+    by itself, so without a parameter it gets no file. Click a parameter to copy it.";
+
+/// The widths of the help table's columns: active, inactive, left, right.
+const PANEL_COLUMNS: [f32; 4] = [120.0, 135.0, 105.0, 112.0];
 
 const COMMAND_HELP_END: &str = "Commands run without a shell, so pipes and $VARIABLES don't \
     work. A path with spaces stays one argument, so no quotes are needed around a parameter.";
@@ -653,7 +658,7 @@ const COMMAND_HELP_END: &str = "Commands run without a shell, so pipes and $VARI
 const COMMAND_EXAMPLES: [(&str, &str); 4] = [
     ("sqlitebrowser {active_path}", "open the active file"),
     (
-        "meld {active_path} {inactive_path}",
+        "meld {left_path} {right_path}",
         "compare the two cursor entries",
     ),
     ("code {active_dir}", "open the active panel's folder"),
@@ -683,7 +688,14 @@ fn help_row(
         .flex()
         .gap(crate::zoom::rems_from_px(12.0))
         .children(cells)
-        .child(div().flex_1().text_color(color).child(text.to_owned()))
+        // `min_w_0`, or the text keeps its one-line width and is cut off.
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(color)
+                .child(text.to_owned()),
+        )
 }
 
 /// A parameter in the help box: a click copies its name, and it stays in
@@ -720,9 +732,13 @@ fn show_command_help(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let list = user_commands::parameters();
+    let rows = user_commands::parameter_rows();
     let copied = std::iter::once(COMMAND_HELP.to_owned())
-        .chain(list.iter().map(|(name, text)| format!("{name}: {text}")))
+        .chain(
+            user_commands::parameters()
+                .iter()
+                .map(|(name, text)| format!("{name}: {text}")),
+        )
         .chain(std::iter::once(COMMAND_HELP_END.to_owned()))
         .chain(
             COMMAND_EXAMPLES
@@ -731,31 +747,23 @@ fn show_command_help(
         )
         .collect::<Vec<_>>()
         .join("\n");
-    // The box's title and button, and a margin around it; the rest scrolls.
-    let room = window.viewport_size().height
-        - px(crate::zoom::scaled(200.0, crate::zoom::Zoom::get(cx).ui));
-    let max_height = room.max(px(120.0));
+    let max_height = box_room(window, cx);
+    let scroll = ScrollHandle::new();
     let last_copied = Rc::new(RefCell::new(None));
     let body = move |cx: &mut App| {
         let colors = Theme::get(cx).colors.clone();
         let (secondary, accent) = (colors.text_secondary, colors.accent);
-        // The list holds every active parameter, then the inactive ones.
-        let (active, inactive) = list.split_at(list.len() / 2);
-        let parameters = active.iter().zip(inactive).map(|((a, text), (i, _))| {
-            let cells = [
-                parameter_cell(a, 170.0, &last_copied, accent).into_any_element(),
-                parameter_cell(i, 190.0, &last_copied, accent).into_any_element(),
-            ];
+        let parameters = rows.iter().map(|(names, text)| {
+            let cells = names
+                .iter()
+                .zip(PANEL_COLUMNS)
+                .map(|(name, width)| parameter_cell(name, width, &last_copied, accent));
             help_row(cells, text, secondary)
         });
         let examples = COMMAND_EXAMPLES
             .iter()
             .map(|(code, text)| help_row([code_cell(code, 440.0)], text, secondary));
-        div()
-            .id("command-help-scroll")
-            .debug_selector(|| "command-help".into())
-            .max_h(max_height)
-            .overflow_y_scroll()
+        let content = div()
             .flex()
             .flex_col()
             .gap(crate::zoom::rems_from_px(8.0))
@@ -767,8 +775,8 @@ fn show_command_help(
                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                     .child("Examples"),
             )
-            .child(div().flex().flex_col().children(examples))
-            .into_any_element()
+            .child(div().flex().flex_col().children(examples));
+        scrolling("command-help", max_height, &scroll, content)
     };
     let values: OnPress = Rc::new(move |window, cx| {
         if let Some(me) = me.upgrade() {
@@ -780,7 +788,7 @@ fn show_command_help(
         "Command parameters",
         body,
         copied,
-        740.0,
+        820.0,
         Some(("Current &values", values)),
         "Close",
         Some(refocus),
@@ -802,6 +810,44 @@ fn value_text(value: &Option<std::ffi::OsString>) -> (String, bool) {
     }
 }
 
+/// The height a box's body may take: the window's, less the box's title
+/// and button and a margin around it. The rest scrolls.
+fn box_room(window: &Window, cx: &App) -> gpui_kit::Pixels {
+    let room = window.viewport_size().height
+        - px(crate::zoom::scaled(200.0, crate::zoom::Zoom::get(cx).ui));
+    room.max(px(120.0))
+}
+
+/// `content` at most `max_height` tall, scrolled past it with a scrollbar
+/// at the right (always drawn while the content doesn't fit: the fading
+/// modes freeze under reduce motion). `name` is the debug selector.
+fn scrolling(
+    name: &'static str,
+    max_height: gpui_kit::Pixels,
+    scroll: &ScrollHandle,
+    content: gpui_kit::Div,
+) -> gpui_kit::AnyElement {
+    div()
+        .debug_selector(move || name.into())
+        .relative()
+        .child(
+            div()
+                .id(name)
+                .max_h(max_height)
+                .overflow_y_scroll()
+                .track_scroll(scroll)
+                // Room for the scrollbar, so it never covers text.
+                .pr(crate::zoom::rems_from_px(14.0))
+                .child(content),
+        )
+        .child(
+            Scrollbar::vertical(scroll)
+                .id(SharedString::from(format!("{name}-scrollbar")))
+                .mode(ScrollbarMode::Always),
+        )
+        .into_any_element()
+}
+
 /// The Help box's Current values: every parameter with its value on
 /// `panels`, over the Help box.
 pub(crate) fn show_command_values(
@@ -818,6 +864,8 @@ pub(crate) fn show_command_values(
         .collect::<Vec<_>>()
         .join("\n");
     let refocus = window.focused(cx);
+    let max_height = box_room(window, cx);
+    let scroll = ScrollHandle::new();
     let body = move |cx: &mut App| {
         let colors = Theme::get(cx).colors.clone();
         let rows = list.iter().map(|(name, value)| {
@@ -839,14 +887,13 @@ pub(crate) fn show_command_values(
                         .child(text),
                 )
         });
-        div()
-            .debug_selector(|| "command-values".into())
+        let content = div()
             .flex()
             .flex_col()
             .gap(crate::zoom::rems_from_px(8.0))
             .child(VALUES_HELP)
-            .child(div().flex().flex_col().children(rows))
-            .into_any_element()
+            .child(div().flex().flex_col().children(rows));
+        scrolling("command-values", max_height, &scroll, content)
     };
     show_box(
         "Current values",

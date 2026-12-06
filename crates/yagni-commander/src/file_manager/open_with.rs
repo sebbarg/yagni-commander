@@ -203,6 +203,7 @@ impl FileManager {
                 entry: other.cursor_path(),
                 dir: other.path().to_owned(),
             }),
+            active_side: commander.active(),
             cwd,
         }
     }

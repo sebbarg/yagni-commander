@@ -11085,9 +11085,9 @@ mod user_commands {
         click(cx, "button-Help", 1);
         cx.run_until_parked();
         assert!(bounds(cx, "command-help".into()).is_some());
-        click(cx, "help-parameter-{inactive_stem}", 1);
+        click(cx, "help-parameter-{right_stem}", 1);
         let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
-        assert_eq!(copied.as_deref(), Some("{inactive_stem}"));
+        assert_eq!(copied.as_deref(), Some("{right_stem}"));
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert!(bounds(cx, "command-help".into()).is_none());
@@ -11116,6 +11116,8 @@ mod user_commands {
             format!("{{active_dir}}: {dir}"),
             format!("{{inactive_path}}: {dir}"),
             format!("{{inactive_dir}}: {dir}"),
+            format!("{{left_path}}: {dir}/f"),
+            format!("{{right_dir}}: {dir}"),
         ] {
             assert!(text.lines().any(|l| l == line), "{line} in {text}");
         }
@@ -11149,6 +11151,33 @@ mod user_commands {
         cx.simulate_keystrokes("end ctrl-s o");
         let other = commander.read_with(cx, |c, _| c.panel(Side::Right).path().to_owned());
         assert_eq!(recorded(tmp.path(), cx), format!("{}|f", other.display()));
+    }
+
+    #[gpui_kit::test]
+    fn left_and_right_parameters_read_their_side_from_either_panel(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let script = "[[commands]]\nname = \"&Sides\"\ncommand = \'\'\'sh -c 'printf \"%s|%s\" \"$1\" \"$2\" > out.part; mv out.part out' x {left_dir} {right_dir}\'\'\'\n";
+        use_config(cfg.path(), script, cx);
+        activate(cx);
+        cx.simulate_keystrokes("tab down enter tab");
+        let dir = |side, cx: &mut VisualTestContext| {
+            commander.read_with(cx, |c, _| c.panel(side).path().display().to_string())
+        };
+        let want = format!("{}|{}", dir(Side::Left, cx), dir(Side::Right, cx));
+        assert!(want.ends_with("/a"), "the right side is in a: {want}");
+        cx.simulate_keystrokes("ctrl-s s");
+        assert_eq!(recorded(tmp.path(), cx), want);
+        std::fs::remove_file(tmp.path().join("out")).unwrap();
+        cx.simulate_keystrokes("tab");
+        assert_eq!(commander.read_with(cx, |c, _| c.active()), Side::Right);
+        cx.simulate_keystrokes("ctrl-s s");
+        let right = commander.read_with(cx, |c, _| c.panel(Side::Right).path().to_owned());
+        assert_eq!(
+            recorded(&right, cx),
+            want,
+            "the same with the right side active"
+        );
     }
 
     #[gpui_kit::test]

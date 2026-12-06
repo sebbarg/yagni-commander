@@ -9,8 +9,26 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::apps::App;
+use crate::commander::Side;
 
-/// What a parameter asks for, after its `active_` or `inactive_`.
+/// Which panel a parameter reads: the word before its `_`.
+const PANELS: [(&str, Which); 4] = [
+    ("active", Which::Active),
+    ("inactive", Which::Inactive),
+    ("left", Which::Left),
+    ("right", Which::Right),
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Which {
+    Active,
+    Inactive,
+    Left,
+    Right,
+}
+
+/// What a parameter asks for, after its panel's `active_`, `inactive_`,
+/// `left_` or `right_`.
 const PARTS: [(&str, Part, &str); 5] = [
     (
         "path",
@@ -32,33 +50,47 @@ enum Part {
     Dir,
 }
 
-/// Every parameter with what it stands for, for the help box.
+/// Every parameter with what it stands for: the active panel's first, then
+/// the inactive, left and right panel's, each in the same order.
 pub fn parameters() -> Vec<(String, String)> {
-    ["active", "inactive"]
+    PANELS
         .iter()
-        .flat_map(|side| {
+        .flat_map(|(panel, _)| {
             PARTS
                 .iter()
-                .map(move |(part, _, text)| (format!("{{{side}_{part}}}"), (*text).to_owned()))
+                .map(move |(part, _, text)| (format!("{{{panel}_{part}}}"), (*text).to_owned()))
+        })
+        .collect()
+}
+
+/// The parameters as the help box's table: a row per part, with its
+/// parameter for each panel (active, inactive, left, right) and what it
+/// stands for.
+pub fn parameter_rows() -> Vec<([String; 4], &'static str)> {
+    PARTS
+        .iter()
+        .map(|(part, _, text)| {
+            (
+                PANELS.map(|(panel, _)| format!("{{{panel}_{part}}}")),
+                *text,
+            )
         })
         .collect()
 }
 
 /// Every parameter with its value on `panels`, in [`parameters`]' order:
-/// `None` for the other panel's while it is not a local folder.
+/// `None` for a panel's while it is not a local folder.
 pub fn values(panels: &Panels) -> Vec<(String, Option<OsString>)> {
-    [
-        ("active", Some(&panels.active)),
-        ("inactive", panels.inactive.as_ref()),
-    ]
-    .into_iter()
-    .flat_map(|(side, place)| {
-        PARTS.iter().map(move |(name, part, _)| {
-            let value = place.map(|place| place.part(*part).to_owned());
-            (format!("{{{side}_{name}}}"), value)
+    PANELS
+        .iter()
+        .flat_map(|(name, which)| {
+            let place = panels.place(*which).ok();
+            PARTS.iter().map(move |(part_name, part, _)| {
+                let value = place.map(|place| place.part(*part).to_owned());
+                (format!("{{{name}_{part_name}}}"), value)
+            })
         })
-    })
-    .collect()
+        .collect()
 }
 
 /// A panel as a command sees it.
@@ -89,25 +121,57 @@ pub struct Panels {
     pub active: Place,
     /// `None` while the other panel is not a local folder.
     pub inactive: Option<Place>,
+    /// The active panel's side, for `left_` and `right_`.
+    pub active_side: Side,
     /// Where the program starts.
     pub cwd: PathBuf,
+}
+
+impl Panels {
+    /// The panel `which` names, or why it can't be used.
+    fn place(&self, which: Which) -> Result<&Place, &'static str> {
+        let side = match which {
+            Which::Active => return Ok(&self.active),
+            Which::Inactive => return self.inactive.as_ref().ok_or(NOT_LOCAL),
+            Which::Left => Side::Left,
+            Which::Right => Side::Right,
+        };
+        if side == self.active_side {
+            Ok(&self.active)
+        } else {
+            self.inactive.as_ref().ok_or(match side {
+                Side::Left => LEFT_NOT_LOCAL,
+                Side::Right => RIGHT_NOT_LOCAL,
+            })
+        }
+    }
 }
 
 /// One piece of a word.
 #[derive(Debug, PartialEq, Eq)]
 enum Piece<'a> {
     Text(&'a str),
-    Parameter { active: bool, part: Part },
+    Parameter { which: Which, part: Part },
 }
 
 const UNKNOWN: &str = "Unknown parameter: see Help for the list";
 const NOT_LOCAL: &str = "The other panel is not a local folder";
+const LEFT_NOT_LOCAL: &str = "The left panel is not a local folder";
+const RIGHT_NOT_LOCAL: &str = "The right panel is not a local folder";
+
+/// The panel `text` starts with, `active_` or another, and the rest.
+fn panel_prefix(text: &str) -> Option<(Which, &str)> {
+    PANELS.iter().find_map(|(name, which)| {
+        let rest = text.strip_prefix(name)?.strip_prefix('_')?;
+        Some((*which, rest))
+    })
+}
 
 /// `word` cut at its parameters. `{word}` in lowercase letters and
 /// underscores must be a parameter, so a misspelled one is refused instead
-/// of reaching the program as text; so must anything starting `{active_` or
-/// `{inactive_`. Other braces are plain text: `{}` for find, `{print $1}`
-/// for awk.
+/// of reaching the program as text; so must anything starting with a
+/// panel, `{active_`, `{inactive_`, `{left_` or `{right_`. Other braces are
+/// plain text: `{}` for find, `{print $1}` for awk.
 fn pieces(word: &str) -> Result<Vec<Piece<'_>>, &'static str> {
     let mut out = Vec::new();
     let mut rest = word;
@@ -120,25 +184,16 @@ fn pieces(word: &str) -> Result<Vec<Piece<'_>>, &'static str> {
                     .chars()
                     .all(|c| c.is_ascii_lowercase() || c == '_')
         });
-        if !plain_word && !inner.starts_with("active_") && !inner.starts_with("inactive_") {
+        if !plain_word && panel_prefix(inner).is_none() {
             out.push(Piece::Text(&rest[..=start]));
             rest = inner;
             continue;
         }
         let end = end.ok_or(UNKNOWN)?;
-        let (active, name) = match inner[..end].strip_prefix("active_") {
-            Some(name) => (true, name),
-            None => (
-                false,
-                inner[..end].strip_prefix("inactive_").ok_or(UNKNOWN)?,
-            ),
-        };
+        let (which, name) = panel_prefix(&inner[..end]).ok_or(UNKNOWN)?;
         let (_, part, _) = PARTS.iter().find(|(n, ..)| *n == name).ok_or(UNKNOWN)?;
         out.push(Piece::Text(&rest[..start]));
-        out.push(Piece::Parameter {
-            active,
-            part: *part,
-        });
+        out.push(Piece::Parameter { which, part: *part });
         rest = &inner[end + 1..];
     }
     out.push(Piece::Text(rest));
@@ -230,10 +285,7 @@ fn filled(pieces: &[Piece<'_>], panels: &Panels) -> Result<OsString, &'static st
     for piece in pieces {
         match piece {
             Piece::Text(text) => out.push(text),
-            Piece::Parameter { active: true, part } => out.push(panels.active.part(*part)),
-            Piece::Parameter { part, .. } => {
-                out.push(panels.inactive.as_ref().ok_or(NOT_LOCAL)?.part(*part));
-            }
+            Piece::Parameter { which, part } => out.push(panels.place(*which)?.part(*part)),
         }
     }
     Ok(out)
@@ -300,7 +352,7 @@ pub fn prepare_terminal(command: &str, dir: &Path, home: &Path) -> Result<App, &
                 piece,
                 Piece::Text(_)
                     | Piece::Parameter {
-                        active: true,
+                        which: Which::Active,
                         part: Part::Dir
                     }
             )
@@ -316,6 +368,7 @@ pub fn prepare_terminal(command: &str, dir: &Path, home: &Path) -> Result<App, &
     let panels = Panels {
         active: place,
         inactive: None,
+        active_side: Side::Left,
         cwd: dir.to_owned(),
     };
     prepare(command, &panels, home)
@@ -337,6 +390,7 @@ mod tests {
         Panels {
             active: place(file, "/f"),
             inactive: Some(place("/o/b.tar.gz", "/o")),
+            active_side: Side::Left,
             cwd: "/d".into(),
         }
     }
@@ -401,10 +455,41 @@ mod tests {
     #[test]
     fn the_help_lists_every_parameter_and_they_all_work() {
         let list = parameters();
-        assert_eq!(list.len(), 10);
+        assert_eq!(list.len(), 20);
         for (name, _) in list {
             assert_eq!(validate(&format!("x {name}")), Ok(()), "{name}");
         }
+    }
+
+    #[test]
+    fn the_help_table_holds_every_parameter_once() {
+        let rows = parameter_rows();
+        assert_eq!(
+            rows[0].0,
+            [
+                "{active_path}",
+                "{inactive_path}",
+                "{left_path}",
+                "{right_path}"
+            ]
+        );
+        let mut table: Vec<_> = rows.into_iter().flat_map(|(names, _)| names).collect();
+        let mut flat: Vec<_> = parameters().into_iter().map(|(name, _)| name).collect();
+        table.sort();
+        flat.sort();
+        assert_eq!(table, flat);
+    }
+
+    #[test]
+    fn left_and_right_follow_the_sides_not_the_focus() {
+        let command = "x {left_path} {right_dir} {left_name}";
+        let mut p = panels("/f/a.db");
+        let home = Path::new("/h");
+        let args = prepare(command, &p, home).unwrap().args;
+        assert_eq!(args, os(&["/f/a.db", "/o", "a.db"]));
+        p.active_side = Side::Right;
+        let args = prepare(command, &p, home).unwrap().args;
+        assert_eq!(args, os(&["/o/b.tar.gz", "/f", "b.tar.gz"]));
     }
 
     #[test]
@@ -428,7 +513,36 @@ mod tests {
         p.inactive = None;
         let values = values(&p);
         assert_eq!(values[0], ("{active_path}".into(), Some("/f/a".into())));
-        assert!(values[5..].iter().all(|(_, value)| value.is_none()));
+        assert!(values[5..10].iter().all(|(_, value)| value.is_none()));
+        assert!(
+            values[10..15].iter().all(|(_, value)| value.is_some()),
+            "left"
+        );
+        assert!(
+            values[15..].iter().all(|(_, value)| value.is_none()),
+            "right"
+        );
+    }
+
+    #[test]
+    fn a_side_that_is_not_local_is_named_when_used() {
+        let mut p = panels("/f/a");
+        p.inactive = None;
+        let home = Path::new("/h");
+        assert_eq!(prepare("x {left_dir}", &p, home).unwrap().args, os(&["/f"]));
+        assert_eq!(
+            prepare("x {right_dir}", &p, home).unwrap_err(),
+            RIGHT_NOT_LOCAL
+        );
+        p.active_side = Side::Right;
+        assert_eq!(
+            prepare("x {left_name}", &p, home).unwrap_err(),
+            LEFT_NOT_LOCAL
+        );
+        assert_eq!(
+            prepare("x {right_name}", &p, home).unwrap().args,
+            os(&["a"])
+        );
     }
 
     #[test]
@@ -488,6 +602,11 @@ mod tests {
         for text in [
             "x {active_pth}",
             "x {inactive_}",
+            "x {left_}",
+            "x {right_pth}",
+            "x {left_path",
+            "x {lefty_path}",
+            "x {right}",
             "x {active_path",
             "x {active_1}",
             "x {file_{active_x}",
@@ -569,6 +688,8 @@ mod tests {
         for command in [
             "t {active_path}",
             "t {inactive_dir}",
+            "t {left_dir}",
+            "t {right_dir}",
             "t {activ_dir}",
             "t {dir}",
         ] {
