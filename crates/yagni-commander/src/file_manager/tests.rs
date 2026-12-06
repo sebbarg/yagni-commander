@@ -4655,6 +4655,23 @@ mod mounts {
         cx.simulate_keystrokes("up");
         assert_eq!(highlight(cx), 59);
         assert!(shown_in(cx, "mounts-row-59", "mounts-list"));
+        // The scrollbar covers no row: they end where it starts.
+        let row = bounds(cx, "mounts-row-59".into()).unwrap();
+        let list = bounds(cx, "mounts-list".into()).unwrap();
+        let width = cx.update(|_, cx| crate::scroll_area::scrollbar_width(cx));
+        assert_eq!(width, px(8.0));
+        assert_eq!(row.right(), list.right() - width);
+    }
+
+    #[gpui_kit::test]
+    fn a_short_dropdown_leaves_no_room_for_a_scrollbar(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        use_places(&tmp, cx);
+        cx.simulate_keystrokes("alt-f1");
+        assert!(shown_in(cx, "mounts-row-3", "mounts-list"));
+        let row = bounds(cx, "mounts-row-3".into()).unwrap();
+        let list = bounds(cx, "mounts-list".into()).unwrap();
+        assert_eq!(row.right(), list.right());
     }
 
     #[gpui_kit::test]

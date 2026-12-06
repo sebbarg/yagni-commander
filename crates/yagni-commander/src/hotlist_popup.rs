@@ -13,7 +13,7 @@ use gpui_kit::{
 use yagni_commander_core::hotlist::{self, HotlistEntry};
 
 use crate::actions::{HOTLIST_CONTEXT, hotlist as act};
-use crate::scroll_area::{popup_max_height, scroll_area};
+use crate::scroll_area::{follow_overflow, popup_max_height, scroll_area};
 use crate::theme::{Theme, popup_frame, popup_title};
 use crate::zoom::rems_from_px;
 
@@ -124,6 +124,7 @@ impl Render for HotlistPopup {
         let colors = theme.colors.clone();
         let count = self.entries.len();
         let configure = self.rows() - 1;
+        follow_overflow(&self.scroll, window, cx);
         let row = |ix: usize, highlighted: bool| {
             div()
                 .id(("hotlist-row", ix))
@@ -181,7 +182,7 @@ impl Render for HotlistPopup {
             .text_sm()
             .text_color(colors.text)
             .child(popup_title(self.title, "hotlist-title", &theme))
-            .child(scroll_area("hotlist-list", &self.scroll, entries))
+            .child(scroll_area("hotlist-list", &self.scroll, entries, cx))
             .when(count > 0, |d| {
                 d.child(
                     div()

@@ -12,7 +12,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use gpui_kit::component::input::InputState;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::{
     App, AppContext, Context, CursorStyle, DispatchPhase, Div, Entity, EventEmitter, FocusHandle,
@@ -1102,11 +1101,11 @@ impl Render for FindDialog {
                     .relative()
                     .child(list)
                     // Shown while the results don't fit.
-                    .child(
-                        Scrollbar::vertical(&self.scroll)
-                            .id("find-scrollbar")
-                            .mode(ScrollbarMode::Always),
-                    ),
+                    .child(crate::scroll_area::thin_scrollbar(
+                        &self.scroll,
+                        "find-scrollbar",
+                        cx,
+                    )),
             )
             .child(
                 div()

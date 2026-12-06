@@ -18,7 +18,7 @@ use yagni_commander_core::mounts::{self, Place};
 
 use crate::actions::{MOUNTS_CONTEXT, mounts as act};
 use crate::hotlist_popup::passes;
-use crate::scroll_area::{popup_max_height, scroll_area};
+use crate::scroll_area::{follow_overflow, popup_max_height, scroll_area};
 use crate::theme::{Theme, popup_frame, popup_title};
 use crate::zoom::rems_from_px;
 
@@ -128,6 +128,7 @@ impl Render for MountsPopup {
                 cx.notify();
             });
         }
+        follow_overflow(&self.scroll, window, cx);
         let theme = Theme::get(cx).clone();
         let colors = theme.colors.clone();
         let underline = HighlightStyle {
@@ -194,6 +195,6 @@ impl Render for MountsPopup {
             .text_sm()
             .text_color(colors.text)
             .child(popup_title(self.title, self.title_id, &theme))
-            .child(scroll_area("mounts-list", &self.scroll, rows))
+            .child(scroll_area("mounts-list", &self.scroll, rows, cx))
     }
 }

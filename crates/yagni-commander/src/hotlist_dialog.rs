@@ -28,7 +28,7 @@ use crate::file_manager::FileManager;
 use crate::file_manager::commands::{
     dialog_input, focus_when_open, select_field, show_box, show_box_with, show_error, text_field,
 };
-use crate::scroll_area::scroll_area;
+use crate::scroll_area::{follow_overflow, scroll_area, scroll_text};
 use crate::theme::Theme;
 
 /// What the dialog edits.
@@ -263,6 +263,7 @@ impl Render for HotlistDialog {
         // Like the find dialog's results: the border says the list has the
         // keys, also while it is empty.
         let list_focused = self.list_focus.is_focused(window);
+        follow_overflow(&self.scroll, window, cx);
         // Nothing to edit until a row is picked. This goes on the `Input`:
         // it overwrites `InputState`'s flag on every render.
         let no_row = self.cursor.is_none();
@@ -349,7 +350,7 @@ impl Render for HotlistDialog {
                         )
                     })
                     .child(
-                        scroll_area("hotlist-entries", &self.scroll, rows)
+                        scroll_area("hotlist-entries", &self.scroll, rows, cx)
                             .max_h(list_room(window, cx)),
                     ),
             )
@@ -788,13 +789,9 @@ fn show_command_help(
                     .child("Examples"),
             )
             .child(div().flex().flex_col().children(examples));
-        scroll_area(
-            "command-help",
-            &scroll,
-            [content.pr(crate::zoom::rems_from_px(14.0))],
-        )
-        .max_h(max_height)
-        .into_any_element()
+        scroll_text("command-help", &scroll, content, cx)
+            .max_h(max_height)
+            .into_any_element()
     };
     let values: OnPress = Rc::new(move |window, cx| {
         if let Some(me) = me.upgrade() {
@@ -890,13 +887,9 @@ pub(crate) fn show_command_values(
             .gap(crate::zoom::rems_from_px(8.0))
             .child(VALUES_HELP)
             .child(div().flex().flex_col().children(rows));
-        scroll_area(
-            "command-values",
-            &scroll,
-            [content.pr(crate::zoom::rems_from_px(14.0))],
-        )
-        .max_h(max_height)
-        .into_any_element()
+        scroll_text("command-values", &scroll, content, cx)
+            .max_h(max_height)
+            .into_any_element()
     };
     show_box(
         "Current values",

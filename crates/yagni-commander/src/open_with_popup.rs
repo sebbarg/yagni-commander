@@ -15,7 +15,7 @@ use yagni_commander_core::mounts::next_label;
 
 use crate::actions::{OPEN_WITH_CONTEXT, open_with as act};
 use crate::hotlist_popup::passes;
-use crate::scroll_area::{popup_max_height, scroll_area};
+use crate::scroll_area::{follow_overflow, popup_max_height, scroll_area};
 use crate::theme::{Theme, popup_frame, popup_title};
 use crate::zoom::rems_from_px;
 
@@ -97,6 +97,7 @@ impl OpenWithPopup {
 
 impl Render for OpenWithPopup {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        follow_overflow(&self.scroll, window, cx);
         let theme = Theme::get(cx).clone();
         let colors = theme.colors.clone();
         let underline = HighlightStyle {
@@ -161,7 +162,7 @@ impl Render for OpenWithPopup {
             .text_color(colors.text)
             .child(popup_title("Open with", "open-with-title", &theme))
             .child(
-                scroll_area("open-with-list", &self.scroll, rows)
+                scroll_area("open-with-list", &self.scroll, rows, cx)
                     .max_h(rems_from_px(ROW_HEIGHT * MAX_ROWS)),
             )
     }

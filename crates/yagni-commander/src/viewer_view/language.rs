@@ -18,7 +18,7 @@ use yagni_commander_core::viewer::{LANGUAGES, pick_key};
 use super::{ViewerView, padding, status_height};
 use crate::actions::{LANGUAGE_CONTEXT, language as act};
 use crate::file_manager::commands::show_message;
-use crate::scroll_area::{POPUP_MARGIN, scroll_area};
+use crate::scroll_area::{POPUP_MARGIN, follow_overflow, scroll_area};
 use crate::theme::{Theme, popup_frame, popup_title};
 use crate::zoom::rems_from_px;
 
@@ -173,6 +173,7 @@ impl Render for LanguagePopup {
                 cx.notify();
             });
         }
+        follow_overflow(&self.scroll, window, cx);
         let theme = Theme::get(cx).clone();
         let colors = theme.colors.clone();
         let items = rows().enumerate().map(|(ix, (_, shown))| {
@@ -232,7 +233,7 @@ impl Render for LanguagePopup {
                 &theme,
             ))
             .child(
-                scroll_area("language-list", &self.scroll, items)
+                scroll_area("language-list", &self.scroll, items, cx)
                     .max_h(rems_from_px(ROW_HEIGHT * MAX_ROWS)),
             )
     }
