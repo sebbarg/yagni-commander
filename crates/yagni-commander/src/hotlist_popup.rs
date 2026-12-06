@@ -7,12 +7,13 @@
 
 use gpui_kit::{
     Context, EventEmitter, FocusHandle, Focusable, HighlightStyle, InteractiveElement, IntoElement,
-    KeyDownEvent, Keystroke, MouseButton, ParentElement, Render, Styled, StyledText,
+    KeyDownEvent, Keystroke, MouseButton, ParentElement, Render, ScrollHandle, Styled, StyledText,
     UnderlineStyle, Window, div, prelude::FluentBuilder, px,
 };
 use yagni_commander_core::hotlist::{self, HotlistEntry};
 
 use crate::actions::{HOTLIST_CONTEXT, hotlist as act};
+use crate::scroll_area::{popup_max_height, scroll_area};
 use crate::theme::{Theme, popup_frame, popup_title};
 use crate::zoom::rems_from_px;
 
@@ -32,6 +33,9 @@ pub struct HotlistPopup {
     /// Row under the highlight: entries, then Add, then Configure.
     highlight: usize,
     focus: FocusHandle,
+    /// The entries' list, which scrolls when the window is too short for
+    /// it; Add and Configure stay below it.
+    scroll: ScrollHandle,
 }
 
 impl EventEmitter<HotlistEvent> for HotlistPopup {}
@@ -66,6 +70,7 @@ impl HotlistPopup {
             add,
             highlight: 0,
             focus: cx.focus_handle(),
+            scroll: ScrollHandle::new(),
         }
     }
 
@@ -81,6 +86,9 @@ impl HotlistPopup {
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         let rows = self.rows() as isize;
         self.highlight = (self.highlight as isize + by).rem_euclid(rows) as usize;
+        if self.highlight < self.entries.len() {
+            self.scroll.scroll_to_item(self.highlight);
+        }
         cx.notify();
     }
 
@@ -111,7 +119,7 @@ impl HotlistPopup {
 }
 
 impl Render for HotlistPopup {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::get(cx).clone();
         let colors = theme.colors.clone();
         let count = self.entries.len();
@@ -121,8 +129,9 @@ impl Render for HotlistPopup {
                 .id(("hotlist-row", ix))
                 .debug_selector(move || format!("hotlist-row-{ix}"))
                 // Sized like gpui-component's menu items, so the popup
-                // reads like the menus.
+                // reads like the menus; never squeezed by a short window.
                 .h(rems_from_px(26.0))
+                .flex_none()
                 .flex()
                 .items_center()
                 .px(rems_from_px(10.0))
@@ -164,6 +173,7 @@ impl Render for HotlistPopup {
             .debug_selector(|| "hotlist-popup".into())
             .occlude()
             .min_w(rems_from_px(260.0))
+            .max_h(popup_max_height(window))
             .pb(rems_from_px(4.0))
             .flex()
             .flex_col()
@@ -171,10 +181,11 @@ impl Render for HotlistPopup {
             .text_sm()
             .text_color(colors.text)
             .child(popup_title(self.title, "hotlist-title", &theme))
-            .children(entries)
+            .child(scroll_area("hotlist-list", &self.scroll, entries))
             .when(count > 0, |d| {
                 d.child(
                     div()
+                        .flex_none()
                         .my(rems_from_px(4.0))
                         .h(px(1.0))
                         .bg(colors.raised_border),

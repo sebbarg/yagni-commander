@@ -10,14 +10,15 @@ use std::collections::HashMap;
 
 use gpui_kit::{
     AppContext, Context, Entity, EventEmitter, FocusHandle, Focusable, Global, InteractiveElement,
-    IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, ScrollHandle,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, prelude::FluentBuilder, px,
+    IntoElement, KeyDownEvent, MouseButton, ParentElement, Render, ScrollHandle, Styled,
+    Subscription, Window, div, prelude::FluentBuilder, px,
 };
 use yagni_commander_core::viewer::{LANGUAGES, pick_key};
 
 use super::{ViewerView, padding, status_height};
 use crate::actions::{LANGUAGE_CONTEXT, language as act};
 use crate::file_manager::commands::show_message;
+use crate::scroll_area::{POPUP_MARGIN, scroll_area};
 use crate::theme::{Theme, popup_frame, popup_title};
 use crate::zoom::rems_from_px;
 
@@ -180,6 +181,7 @@ impl Render for LanguagePopup {
                 .id(("language-row", ix))
                 .debug_selector(move || format!("language-row-{ix}"))
                 .h(rems_from_px(ROW_HEIGHT))
+                .flex_none()
                 .flex()
                 .items_center()
                 .px(rems_from_px(10.0))
@@ -208,7 +210,15 @@ impl Render for LanguagePopup {
             .debug_selector(|| "language-popup".into())
             .occlude()
             .min_w(rems_from_px(200.0))
+            // Above the status line (`render_language`), clear of the top.
+            .max_h(
+                (window.viewport_size().height
+                    - px(status_height(cx) + padding(cx) / 2.0 + POPUP_MARGIN))
+                .max(px(0.0)),
+            )
             .pb(rems_from_px(4.0))
+            .flex()
+            .flex_col()
             .map(|d| popup_frame(d, &theme))
             .text_sm()
             .text_color(colors.text)
@@ -222,14 +232,8 @@ impl Render for LanguagePopup {
                 &theme,
             ))
             .child(
-                div()
-                    .id("language-list")
-                    .track_scroll(&self.scroll)
-                    .overflow_y_scroll()
-                    .max_h(rems_from_px(ROW_HEIGHT * MAX_ROWS))
-                    .flex()
-                    .flex_col()
-                    .children(items),
+                scroll_area("language-list", &self.scroll, items)
+                    .max_h(rems_from_px(ROW_HEIGHT * MAX_ROWS)),
             )
     }
 }

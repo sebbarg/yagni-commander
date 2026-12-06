@@ -7,14 +7,15 @@
 
 use gpui_kit::{
     Context, EventEmitter, FocusHandle, Focusable, HighlightStyle, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, Render, ScrollHandle, StatefulInteractiveElement,
-    Styled, StyledText, UnderlineStyle, Window, div, prelude::FluentBuilder, px,
+    KeyDownEvent, MouseButton, ParentElement, Render, ScrollHandle, Styled, StyledText,
+    UnderlineStyle, Window, div, prelude::FluentBuilder, px,
 };
 use yagni_commander_core::apps::App;
 use yagni_commander_core::mounts::next_label;
 
 use crate::actions::{OPEN_WITH_CONTEXT, open_with as act};
 use crate::hotlist_popup::passes;
+use crate::scroll_area::{popup_max_height, scroll_area};
 use crate::theme::{Theme, popup_frame, popup_title};
 use crate::zoom::rems_from_px;
 
@@ -95,7 +96,7 @@ impl OpenWithPopup {
 }
 
 impl Render for OpenWithPopup {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::get(cx).clone();
         let colors = theme.colors.clone();
         let underline = HighlightStyle {
@@ -114,6 +115,7 @@ impl Render for OpenWithPopup {
                 .debug_selector(move || format!("open-with-row-{ix}"))
                 // Sized like the other popups' rows (gpui-component's menu items).
                 .h(rems_from_px(ROW_HEIGHT))
+                .flex_none()
                 .flex()
                 .items_center()
                 .gap(rems_from_px(16.0))
@@ -150,20 +152,17 @@ impl Render for OpenWithPopup {
             .debug_selector(|| "open-with-popup".into())
             .occlude()
             .min_w(rems_from_px(220.0))
+            .max_h(popup_max_height(window))
             .pb(rems_from_px(4.0))
+            .flex()
+            .flex_col()
             .map(|d| popup_frame(d, &theme))
             .text_sm()
             .text_color(colors.text)
             .child(popup_title("Open with", "open-with-title", &theme))
             .child(
-                div()
-                    .id("open-with-list")
-                    .track_scroll(&self.scroll)
-                    .overflow_y_scroll()
-                    .max_h(rems_from_px(ROW_HEIGHT * MAX_ROWS))
-                    .flex()
-                    .flex_col()
-                    .children(rows),
+                scroll_area("open-with-list", &self.scroll, rows)
+                    .max_h(rems_from_px(ROW_HEIGHT * MAX_ROWS)),
             )
     }
 }

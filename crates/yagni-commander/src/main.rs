@@ -18,6 +18,7 @@ mod open_with_popup;
 mod option_box;
 mod panel_view;
 mod rem_scope;
+mod scroll_area;
 mod settings_dialog;
 mod shared_clip_dialog;
 mod theme;

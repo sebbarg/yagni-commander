@@ -11,13 +11,14 @@ use std::path::PathBuf;
 
 use gpui_kit::{
     Context, EventEmitter, FocusHandle, Focusable, HighlightStyle, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, ParentElement, Render, Styled, StyledText, UnderlineStyle, Window,
-    div, prelude::FluentBuilder, px,
+    KeyDownEvent, MouseButton, ParentElement, Render, ScrollHandle, Styled, StyledText,
+    UnderlineStyle, Window, div, prelude::FluentBuilder, px,
 };
 use yagni_commander_core::mounts::{self, Place};
 
 use crate::actions::{MOUNTS_CONTEXT, mounts as act};
 use crate::hotlist_popup::passes;
+use crate::scroll_area::{popup_max_height, scroll_area};
 use crate::theme::{Theme, popup_frame, popup_title};
 use crate::zoom::rems_from_px;
 
@@ -36,6 +37,11 @@ pub struct MountsPopup {
     id: &'static str,
     /// The title's debug selector.
     title_id: &'static str,
+    /// The rows, which scroll when the window is too short for them.
+    scroll: ScrollHandle,
+    /// Whether the first frame was drawn: gpui drops a scroll asked for
+    /// before it, so the highlight is brought into view on the next one.
+    drawn: bool,
 }
 
 impl EventEmitter<MountsEvent> for MountsPopup {}
@@ -68,6 +74,8 @@ impl MountsPopup {
             title,
             id,
             title_id,
+            scroll: ScrollHandle::new(),
+            drawn: false,
         }
     }
 
@@ -79,6 +87,7 @@ impl MountsPopup {
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
         let rows = self.places.len() as isize;
         self.highlight = (self.highlight as isize + by).rem_euclid(rows) as usize;
+        self.scroll.scroll_to_item(self.highlight);
         cx.notify();
     }
 
@@ -101,6 +110,7 @@ impl MountsPopup {
             && let Some((ix, unique)) = mounts::next_with_letter(&self.places, self.highlight, ch)
         {
             self.highlight = ix;
+            self.scroll.scroll_to_item(ix);
             if unique {
                 self.pick(ix, cx);
             }
@@ -110,7 +120,14 @@ impl MountsPopup {
 }
 
 impl Render for MountsPopup {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if !self.drawn {
+            self.drawn = true;
+            cx.on_next_frame(window, |this, _, cx| {
+                this.scroll.scroll_to_item(this.highlight);
+                cx.notify();
+            });
+        }
         let theme = Theme::get(cx).clone();
         let colors = theme.colors.clone();
         let underline = HighlightStyle {
@@ -131,6 +148,7 @@ impl Render for MountsPopup {
                 .debug_selector(move || format!("{id}-row-{ix}"))
                 // Sized like the hotlist popup's rows (gpui-component's menu items).
                 .h(rems_from_px(26.0))
+                .flex_none()
                 .flex()
                 .items_center()
                 .gap(rems_from_px(16.0))
@@ -168,6 +186,7 @@ impl Render for MountsPopup {
             .debug_selector(move || format!("{id}-popup"))
             .occlude()
             .min_w(rems_from_px(260.0))
+            .max_h(popup_max_height(window))
             .pb(rems_from_px(4.0))
             .flex()
             .flex_col()
@@ -175,6 +194,6 @@ impl Render for MountsPopup {
             .text_sm()
             .text_color(colors.text)
             .child(popup_title(self.title, self.title_id, &theme))
-            .children(rows)
+            .child(scroll_area("mounts-list", &self.scroll, rows))
     }
 }

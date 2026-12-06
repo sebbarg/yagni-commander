@@ -970,6 +970,25 @@ fn bounds(
     cx.debug_bounds(selector.leak())
 }
 
+/// Draws the window until scroll requests have taken effect (a test
+/// window draws only when asked), then whether `row` lies inside `list`.
+fn shown_in(cx: &mut VisualTestContext, row: &str, list: &str) -> bool {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    let row = bounds(cx, row.to_owned()).unwrap_or_else(|| panic!("{row} not drawn"));
+    let list = bounds(cx, list.to_owned()).unwrap_or_else(|| panic!("{list} not drawn"));
+    row.top() >= list.top() && row.bottom() <= list.bottom()
+}
+
+/// Whether `selector` lies inside the window.
+fn inside_window(cx: &mut VisualTestContext, selector: &str) -> bool {
+    let shown = bounds(cx, selector.to_owned()).unwrap_or_else(|| panic!("{selector} not drawn"));
+    let window = cx.update(|window, _| window.viewport_size());
+    shown.top() >= px(0.0) && shown.bottom() <= window.height
+}
+
 fn center(cx: &mut VisualTestContext, selector: &str) -> gpui_kit::Point<gpui_kit::Pixels> {
     bounds(cx, selector.to_owned())
         .unwrap_or_else(|| panic!("{selector} not drawn"))
@@ -4620,6 +4639,25 @@ mod mounts {
     }
 
     #[gpui_kit::test]
+    fn a_long_dropdown_scrolls_to_the_highlight(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        let places: Vec<_> = (0..60)
+            .map(|i| Place {
+                label: format!("m{i}"),
+                path: tmp.path().join(format!("m{i}")),
+            })
+            .collect();
+        file_manager(cx).update(cx, |this, _| this.places = Some(places));
+        cx.simulate_resize(gpui_kit::size(px(1000.0), px(600.0)));
+        cx.simulate_keystrokes("alt-f1");
+        assert!(inside_window(cx, "mounts-popup"));
+        assert!(!shown_in(cx, "mounts-row-59", "mounts-list"));
+        cx.simulate_keystrokes("up");
+        assert_eq!(highlight(cx), 59);
+        assert!(shown_in(cx, "mounts-row-59", "mounts-list"));
+    }
+
+    #[gpui_kit::test]
     fn alt_f2_navigates_the_right_panel_and_makes_it_active(cx: &mut TestAppContext) {
         let (tmp, commander, cx) = open(cx);
         use_places(&tmp, cx);
@@ -4973,6 +5011,45 @@ mod hotlist {
         // A path would widen the popup past its minimum width.
         let popup = bounds(cx, "hotlist-popup".into()).unwrap();
         assert_eq!(popup.size.width, px(260.0));
+    }
+
+    #[gpui_kit::test]
+    fn a_long_list_scrolls_inside_the_window_and_follows_the_highlight(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let names: Vec<_> = (0..60).map(|i| format!("Folder {i}")).collect();
+        let extra: Vec<_> = names.iter().map(|n| (n.as_str(), "/nowhere")).collect();
+        use_hotlist(&tmp, &cfg, &extra, cx);
+        cx.simulate_resize(gpui_kit::size(px(1000.0), px(600.0)));
+        cx.simulate_keystrokes("ctrl-d");
+        assert!(shown_in(cx, "hotlist-row-0", "hotlist-list"));
+        assert!(!shown_in(cx, "hotlist-row-61", "hotlist-list"));
+        assert!(inside_window(cx, "hotlist-popup"));
+        assert!(inside_window(cx, "hotlist-row-63"), "Configure stays shown");
+        // Up from the first goes round to Configure, then Add, then the
+        // last entry.
+        cx.simulate_keystrokes("up up up");
+        assert_eq!(highlight(cx), 61);
+        assert!(shown_in(cx, "hotlist-row-61", "hotlist-list"));
+        cx.simulate_keystrokes("down down down");
+        assert_eq!(highlight(cx), 0, "round to the first");
+        assert!(shown_in(cx, "hotlist-row-0", "hotlist-list"));
+    }
+
+    #[gpui_kit::test]
+    fn configure_scrolls_its_list_to_the_cursor(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let names: Vec<_> = (0..60).map(|i| format!("Folder {i}")).collect();
+        let extra: Vec<_> = names.iter().map(|n| (n.as_str(), "/nowhere")).collect();
+        use_hotlist(&tmp, &cfg, &extra, cx);
+        cx.simulate_resize(gpui_kit::size(px(1000.0), px(600.0)));
+        cx.simulate_keystrokes("ctrl-d up enter");
+        assert!(file_manager(cx).read_with(cx, |this, _| this.hotlist_dialog.is_some()));
+        assert!(!shown_in(cx, "hotlist-entry-61", "hotlist-entries"));
+        cx.simulate_keystrokes("up");
+        assert!(shown_in(cx, "hotlist-entry-61", "hotlist-entries"));
+        assert!(inside_window(cx, "button-OK"));
     }
 
     #[gpui_kit::test]

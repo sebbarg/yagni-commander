@@ -11,7 +11,6 @@ use std::rc::Rc;
 
 use gpui_kit::component::WindowExt;
 use gpui_kit::component::input::{InputEvent, InputState};
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::{
     App, AppContext, ClipboardItem, Context, Entity, FocusHandle, Focusable, HighlightStyle,
     InteractiveElement, IntoElement, MouseButton, ParentElement, Render, ScrollHandle,
@@ -29,6 +28,7 @@ use crate::file_manager::FileManager;
 use crate::file_manager::commands::{
     dialog_input, focus_when_open, select_field, show_box, show_box_with, show_error, text_field,
 };
+use crate::scroll_area::scroll_area;
 use crate::theme::Theme;
 
 /// What the dialog edits.
@@ -61,6 +61,9 @@ pub struct HotlistDialog {
     name: Entity<InputState>,
     path: Entity<InputState>,
     list_focus: FocusHandle,
+    /// The list's scroll position: it scrolls once it is taller than the
+    /// window leaves room for, and follows the cursor.
+    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -100,6 +103,7 @@ impl HotlistDialog {
             name,
             path,
             list_focus: cx.focus_handle().tab_stop(true),
+            scroll: ScrollHandle::new(),
             _subscriptions: subscriptions,
         };
         this.show_cursor_entry(window, cx);
@@ -148,6 +152,9 @@ impl HotlistDialog {
     /// Puts the cursor entry into the fields (`set_value` emits no Change).
     fn show_cursor_entry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let entry = self.cursor.and_then(|ix| self.entries.get(ix)).cloned();
+        if let Some(cursor) = self.cursor {
+            self.scroll.scroll_to_item(cursor);
+        }
         // A disabled field (see `render`) is no stop for Tab.
         let has_entry = entry.is_some();
         let _ = self.name.focus_handle(cx).tab_stop(has_entry);
@@ -204,6 +211,7 @@ impl HotlistDialog {
         }
         self.entries.swap(cursor, to as usize);
         self.cursor = Some(to as usize);
+        self.scroll.scroll_to_item(to as usize);
         cx.notify();
     }
 
@@ -271,6 +279,7 @@ impl Render for HotlistDialog {
             div()
                 .id(("hotlist-entry", ix))
                 .debug_selector(move || format!("hotlist-entry-{ix}"))
+                .flex_none()
                 .flex()
                 .gap(crate::zoom::rems_from_px(16.0))
                 .px(crate::zoom::rems_from_px(8.0))
@@ -339,7 +348,10 @@ impl Render for HotlistDialog {
                                 }),
                         )
                     })
-                    .children(rows),
+                    .child(
+                        scroll_area("hotlist-entries", &self.scroll, rows)
+                            .max_h(list_room(window, cx)),
+                    ),
             )
             .child(
                 div()
@@ -776,7 +788,13 @@ fn show_command_help(
                     .child("Examples"),
             )
             .child(div().flex().flex_col().children(examples));
-        scrolling("command-help", max_height, &scroll, content)
+        scroll_area(
+            "command-help",
+            &scroll,
+            [content.pr(crate::zoom::rems_from_px(14.0))],
+        )
+        .max_h(max_height)
+        .into_any_element()
     };
     let values: OnPress = Rc::new(move |window, cx| {
         if let Some(me) = me.upgrade() {
@@ -810,42 +828,21 @@ fn value_text(value: &Option<std::ffi::OsString>) -> (String, bool) {
     }
 }
 
+/// The height the Configure list may take: the window's, less the
+/// dialog's title, fields and buttons and a margin. Past it the list
+/// scrolls; at least a few rows.
+fn list_room(window: &Window, cx: &App) -> gpui_kit::Pixels {
+    let level = crate::zoom::Zoom::get(cx).ui;
+    let room = window.viewport_size().height - px(crate::zoom::scaled(330.0, level));
+    room.max(px(crate::zoom::scaled(120.0, level)))
+}
+
 /// The height a box's body may take: the window's, less the box's title
 /// and button and a margin around it. The rest scrolls.
 fn box_room(window: &Window, cx: &App) -> gpui_kit::Pixels {
     let room = window.viewport_size().height
         - px(crate::zoom::scaled(200.0, crate::zoom::Zoom::get(cx).ui));
     room.max(px(120.0))
-}
-
-/// `content` at most `max_height` tall, scrolled past it with a scrollbar
-/// at the right (always drawn while the content doesn't fit: the fading
-/// modes freeze under reduce motion). `name` is the debug selector.
-fn scrolling(
-    name: &'static str,
-    max_height: gpui_kit::Pixels,
-    scroll: &ScrollHandle,
-    content: gpui_kit::Div,
-) -> gpui_kit::AnyElement {
-    div()
-        .debug_selector(move || name.into())
-        .relative()
-        .child(
-            div()
-                .id(name)
-                .max_h(max_height)
-                .overflow_y_scroll()
-                .track_scroll(scroll)
-                // Room for the scrollbar, so it never covers text.
-                .pr(crate::zoom::rems_from_px(14.0))
-                .child(content),
-        )
-        .child(
-            Scrollbar::vertical(scroll)
-                .id(SharedString::from(format!("{name}-scrollbar")))
-                .mode(ScrollbarMode::Always),
-        )
-        .into_any_element()
 }
 
 /// The Help box's Current values: every parameter with its value on
@@ -893,7 +890,13 @@ pub(crate) fn show_command_values(
             .gap(crate::zoom::rems_from_px(8.0))
             .child(VALUES_HELP)
             .child(div().flex().flex_col().children(rows));
-        scrolling("command-values", max_height, &scroll, content)
+        scroll_area(
+            "command-values",
+            &scroll,
+            [content.pr(crate::zoom::rems_from_px(14.0))],
+        )
+        .max_h(max_height)
+        .into_any_element()
     };
     show_box(
         "Current values",
