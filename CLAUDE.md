@@ -23,6 +23,7 @@ Not kept here (owner, 2026-11-22). What is on `main` but not released: `git log 
 - Keep the docs current: `SPEC.md` when the owner decides behavior, `ROADMAP.md` when an item is done, added or verified, `ARCHITECTURE.md` when the code's structure or a technical decision changes. No history here: git log keeps it.
 - User-facing text and docs: no em dashes.
 - Dialog tab order (a recurring bug): every new or changed dialog is checked with Tab and Shift-Tab, in an app test (`mod tab_order`, `assert_order`) and in the headless app. The rule: reading order (top to bottom, left to right), buttons last, Tab into the buttons on the first and Shift-Tab on the last, disabled controls skipped, round at both ends, never out of the top dialog, every stop visibly focused (SPEC, "Tab order in every dialog"; ARCHITECTURE, Gotchas).
+- Long content (a recurring bug): every new or changed list, popup or box whose length comes from the user's data, or that a short window can cut off, scrolls through `scroll_area` (`thin_scrollbar`, `follow_overflow`), keeps its highlight in view, and stays inside the window. Checked in a short window, in an app test (`shown_in`, `inside_window`) and in the headless app (`xdotool windowsize`; Xvfb's screen alone doesn't shrink the window).
 
 ## Dev container (Ubuntu 26.04, no display)
 
