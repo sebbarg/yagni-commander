@@ -879,6 +879,46 @@ fn conflict_alt_letters_press_their_buttons(cx: &mut TestAppContext) {
     }
 }
 
+/// Finder's keys, only in the macOS keymap: they ask first, like F8.
+#[gpui_kit::test]
+fn cmd_backspace_trashes_and_alt_cmd_backspace_deletes_on_macos(cx: &mut TestAppContext) {
+    let (tmp, commander, cx) = open(cx);
+    if !cfg!(target_os = "macos") {
+        cx.simulate_keystrokes("end cmd-backspace alt-cmd-backspace");
+        assert!(!dialog_open(cx), "not on Linux");
+    }
+    cx.update(|_, cx| crate::actions::bind_keys_for(cx, true));
+    for (key, button) in [
+        ("cmd-backspace", "button-Move to trash"),
+        ("alt-cmd-backspace", "button-Delete"),
+    ] {
+        cx.simulate_keystrokes("end");
+        cx.simulate_keystrokes(key);
+        cx.run_until_parked();
+        assert!(dialog_open(cx), "{key}");
+        assert!(cx.debug_bounds(button).is_some(), "{key}: {button}");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+    }
+    // Finder's Empty Trash stays unbound, and a bare Backspace goes up.
+    cx.simulate_keystrokes("shift-cmd-backspace");
+    assert!(!dialog_open(cx));
+    assert_eq!(path(&commander, Side::Left, cx), tmp.path());
+    // In a prompt's text field it is the field's key.
+    cx.simulate_keystrokes("f7");
+    cx.run_until_parked();
+    cx.simulate_input("x");
+    cx.simulate_keystrokes("cmd-backspace escape");
+    cx.run_until_parked();
+    assert!(!dialog_open(cx), "no question behind the prompt");
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(
+        Some(path(&commander, Side::Left, cx).as_path()),
+        tmp.path().parent()
+    );
+    assert!(tmp.path().join("f").exists());
+}
+
 #[gpui_kit::test]
 fn f8_left_then_enter_cancels(cx: &mut TestAppContext) {
     let (tmp, _commander, cx) = open(cx);
@@ -2964,12 +3004,6 @@ fn menu_labels_show_the_primary_keys(cx: &mut TestAppContext) {
                 })
         })
     };
-    assert_eq!(first(&crate::actions::Trash, cx).as_deref(), Some("f8"));
-    assert_eq!(
-        first(&crate::actions::Delete, cx).as_deref(),
-        Some("shift-f8")
-    );
-    assert_eq!(first(&crate::actions::Quit, cx).as_deref(), Some(quit));
     // On macOS a Ctrl key's Cmd twin is registered just before it
     // (`actions::with_cmd_twins`): first for the native menu, while the
     // Ctrl key stays the last, gpui-component's.
@@ -2982,6 +3016,15 @@ fn menu_labels_show_the_primary_keys(cx: &mut TestAppContext) {
         }
         keystroke.unparse(gpui_kit::OperatingSystem::Mac)
     };
+    // Finder's keys there (`actions::bind_finder_keys`).
+    let (trash, delete) = if cfg!(target_os = "macos") {
+        ("cmd-backspace", "alt-cmd-backspace")
+    } else {
+        ("f8", "shift-f8")
+    };
+    assert_eq!(first(&crate::actions::Trash, cx).as_deref(), Some(trash));
+    assert_eq!(first(&crate::actions::Delete, cx), Some(native(delete)));
+    assert_eq!(first(&crate::actions::Quit, cx).as_deref(), Some(quit));
     for (action, keys) in [
         (&crate::actions::ZoomIn as &dyn gpui_kit::Action, "ctrl-="),
         (&crate::actions::ZoomOut, "ctrl--"),

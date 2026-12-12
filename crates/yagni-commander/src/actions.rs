@@ -405,8 +405,20 @@ fn bind(cx: &mut App, mac: bool, bindings: impl IntoIterator<Item = KeyBinding>)
     cx.bind_keys(all);
 }
 
-/// The keymap; `mac` adds the Cmd twins ([`with_cmd_twins`]) and leaves
-/// out what only the Linux menu bar needs.
+/// macOS: Finder's keys for Move to Trash and Delete Immediately (owner,
+/// 2026-12-12); Mac laptops have no Del key. Registered before F8 and
+/// Shift-F8, so the native menu shows them. Shift-Cmd-Backspace stays
+/// unbound: it empties the trash in Finder.
+fn bind_finder_keys(cx: &mut App) {
+    let context = Some(FILE_MANAGER_CONTEXT);
+    cx.bind_keys([
+        KeyBinding::new("cmd-backspace", Trash, context),
+        KeyBinding::new("alt-cmd-backspace", Delete, context),
+    ]);
+}
+
+/// The keymap; `mac` adds the Cmd twins ([`with_cmd_twins`]) and Finder's
+/// delete keys, and leaves out what only the Linux menu bar needs.
 pub fn bind_keys_for(cx: &mut App, mac: bool) {
     // Every keystroke, before the bindings: a button row gaining focus
     // starts on its first or last button after Tab or Shift-Tab.
@@ -414,6 +426,7 @@ pub fn bind_keys_for(cx: &mut App, mac: bool) {
         .detach();
     if mac {
         hide_native_menu_keys(cx);
+        bind_finder_keys(cx);
     }
     let context = Some(FILE_MANAGER_CONTEXT);
     // gpui-component's menus (Linux) show an action's last-registered

@@ -8,7 +8,7 @@ How yagni-commander behaves, and why: keys, dialogs, file operations and the dec
 - **Delete:** F8/Del moves to the system trash (macOS Trash, freedesktop trash on Linux). Permanent delete is not in v1.
 - **Quick search:** prefix match, no search box (see Keyboard).
 - **Function keys on macOS:** assume Fn is held or the system setting "Use F1, F2, etc. keys as standard function keys" is on. No Mac-specific alternatives.
-- **Modifier keys:** the same keymap on all platforms, with Ctrl. On macOS Cmd works wherever Ctrl does (owner, 2026-11-13; Cmd-F too: find is Alt-F7 here), and the native menus show the Cmd keys; not Ctrl-Tab and Ctrl-Shift-Tab, since Cmd-Tab is the system's app switcher. Text fields keep gpui's own macOS keys (Cmd-C/V/X/A; Ctrl-A goes to the line start). Quit: Cmd-Q on macOS, Alt-F4 on Linux.
+- **Modifier keys:** the same keymap on all platforms, with Ctrl. On macOS Cmd works wherever Ctrl does (owner, 2026-11-13; Cmd-F too: find is Alt-F7 here), and the native menus show the Cmd keys; not Ctrl-Tab and Ctrl-Shift-Tab, since Cmd-Tab is the system's app switcher. Text fields keep gpui's own macOS keys (Cmd-C/V/X/A; Ctrl-A goes to the line start). Finder's keys for deleting work on macOS only, and its menu shows them: Cmd-Backspace (trash) and Alt-Cmd-Backspace (delete permanently); Shift-Cmd-Backspace, Finder's Empty Trash, does nothing (owner, 2026-12-12). Quit: Cmd-Q on macOS, Alt-F4 on Linux.
 
 ## UI
 
@@ -221,8 +221,8 @@ A key the desktop takes for itself (such as Alt-F7, bound to Move Window by some
 | F6 | Move, with the same rules as F5. |
 | Shift-F4 | Create a file and open it in the editor. Asks for a name, which may be a relative path like `notes/2026/todo.md`: missing folders are created, nothing outside the current directory (like F7), and the cursor goes to the first part. The field starts empty. If that file already exists it is opened as is. Without a configured editor, shows the error instead of asking. |
 | F7 | Create a directory. Nested paths like `a/b/c` are allowed; nothing outside the current directory. |
-| F8, Del | Move the selection, or the entry under the cursor, to the trash, after confirmation. |
-| Shift-F8, Shift-Del | Delete the selection, or the entry under the cursor, permanently, after confirmation ("This cannot be undone"). Enter confirms, like TC. Runs like F8: background, Cancel, error summary; progress is the files deleted so far ("17 files deleted"), with no total and no progress bar, since counting first would walk the whole tree twice (owner, 2026-11-18). Symlinks are deleted, never followed. A mount point (a mounted share, a bind mount) is never entered: its contents and the folders above it stay, with an error for it (2026-10-04). |
+| F8, Del (also Cmd-Backspace on macOS) | Move the selection, or the entry under the cursor, to the trash, after confirmation (Cmd-Backspace too, unlike Finder: there is no undo here). |
+| Shift-F8, Shift-Del (also Alt-Cmd-Backspace on macOS) | Delete the selection, or the entry under the cursor, permanently, after confirmation ("This cannot be undone"). Enter confirms, like TC. Runs like F8: background, Cancel, error summary; progress is the files deleted so far ("17 files deleted"), with no total and no progress bar, since counting first would walk the whole tree twice (owner, 2026-11-18). Symlinks are deleted, never followed. A mount point (a mounted share, a bind mount) is never entered: its contents and the folders above it stay, with an error for it (2026-10-04). |
 | Alt-Z | Set the other panel's path to this panel's path. |
 | Ctrl-U | Swap the two sides, with all their tabs. |
 | Ctrl-R | Reload the visible tab of each side and re-read the config (see Config). |

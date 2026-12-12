@@ -736,6 +736,23 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn the_native_menu_shows_finders_delete_keys(cx: &mut gpui_kit::TestAppContext) {
+        use crate::actions::{Delete, Trash};
+        cx.update(|cx| {
+            crate::actions::bind_keys_for(cx, true);
+            let keymap = cx.key_bindings();
+            let keymap = keymap.borrow();
+            let first = |action: &dyn gpui_kit::Action| {
+                let binding = keymap.bindings_for_action(action).next().unwrap();
+                let k = binding.keystrokes()[0].inner();
+                (k.key.clone(), k.modifiers.platform, k.modifiers.alt)
+            };
+            assert_eq!(first(&Trash), ("backspace".into(), true, false));
+            assert_eq!(first(&Delete), ("backspace".into(), true, true));
+        });
+    }
+
+    #[gpui_kit::test]
     fn cmd_twins_only_on_macos_and_never_for_tab(cx: &mut gpui_kit::TestAppContext) {
         use crate::actions::{Connect, NextTab, Quit, with_cmd_twins};
         use gpui_kit::KeyBinding;
