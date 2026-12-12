@@ -334,6 +334,7 @@ impl ViewerView {
                 highlighter: None,
                 parsing: None,
             });
+            self.sync_encoding();
             cx.notify();
             return Ok(());
         };
@@ -350,6 +351,7 @@ impl ViewerView {
             highlighter: None,
             parsing: Some(rx),
         });
+        self.sync_encoding();
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(OPENER_POLL).await;

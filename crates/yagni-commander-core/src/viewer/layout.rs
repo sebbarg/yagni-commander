@@ -28,6 +28,29 @@ pub enum Wrap {
     Hex,
 }
 
+/// How text rows read the file's bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Encoding {
+    #[default]
+    Utf8,
+    /// Every byte over 0x7F is a placeholder of its own, like invalid UTF-8.
+    /// For binary files, where the bytes that happen to be valid UTF-8 are
+    /// garbage in a hundred scripts, slow to lay out (a font is looked for
+    /// per word, again at every zoom step).
+    Ascii,
+}
+
+impl Encoding {
+    /// Decodes one unit at the start of `bytes`: a character and its length,
+    /// or `None` for one byte that is none.
+    pub(crate) fn decode(self, bytes: &[u8]) -> (Option<char>, usize) {
+        match self {
+            Encoding::Ascii if !bytes[0].is_ascii() => (None, 1),
+            _ => decode(bytes),
+        }
+    }
+}
+
 /// What rows highlight: the current search match and the selection, both
 /// file byte ranges.
 #[derive(Clone, Copy, Debug, Default)]
@@ -279,7 +302,14 @@ pub(crate) fn decode(bytes: &[u8]) -> (Option<char>, usize) {
 /// the row never extends past `limit` bytes (a forced break or the end of
 /// the file) and, wrapping, never past `cols` columns. `hl`: file bytes
 /// whose characters get [`Row::marks`] and [`Row::selection`].
-pub(crate) fn layout_row(bytes: &[u8], start: u64, limit: usize, wrap: Wrap, hl: Highlight) -> Row {
+pub(crate) fn layout_row(
+    bytes: &[u8],
+    start: u64,
+    limit: usize,
+    wrap: Wrap,
+    encoding: Encoding,
+    hl: Highlight,
+) -> Row {
     let limit = limit.min(bytes.len());
     let mut text = String::new();
     let mut dim = Vec::new();
@@ -295,7 +325,7 @@ pub(crate) fn layout_row(bytes: &[u8], start: u64, limit: usize, wrap: Wrap, hl:
     // (byte offset, text length, dim count, column, sources count).
     let mut soft: Option<(usize, usize, usize, u32, usize)> = None;
     while i < limit && chars < MAX_ROW_CHARS {
-        let (ch, len) = decode(&bytes[i..]);
+        let (ch, len) = encoding.decode(&bytes[i..]);
         if ch == Some('\n') {
             shown_end = Some(i);
             i += 1;
@@ -377,6 +407,11 @@ pub(crate) fn layout_row(bytes: &[u8], start: u64, limit: usize, wrap: Wrap, hl:
 mod tests {
     use super::*;
 
+    /// [`super::layout_row`] on UTF-8 text.
+    fn layout_row(bytes: &[u8], start: u64, limit: usize, wrap: Wrap, hl: Highlight) -> Row {
+        super::layout_row(bytes, start, limit, wrap, Encoding::Utf8, hl)
+    }
+
     fn wrap(cols: u32) -> Wrap {
         Wrap::Columns(cols)
     }
@@ -437,6 +472,24 @@ mod tests {
             .map(|r| &rows[0].text[r.clone()])
             .collect();
         assert_eq!(dim, ["·", "·", "·"]);
+    }
+
+    #[test]
+    fn ascii_rows_show_every_other_byte_as_a_dim_placeholder() {
+        let bytes = "aæ日\tb".as_bytes();
+        let row = super::layout_row(
+            bytes,
+            0,
+            bytes.len(),
+            Wrap::Off,
+            Encoding::Ascii,
+            Highlight::mark(&(1..3)),
+        );
+        assert_eq!(row.text, "a·····  b", "one per byte, the tab to column 8");
+        assert_eq!((row.width, row.end), (9, 8));
+        assert_eq!(row.dim.len(), 5);
+        assert_eq!(row.sources, [0, 1, 2, 3, 4, 5, 6, 6, 7, 8]);
+        assert_eq!(&row.text[row.marks[0].clone()], "··", "the match on æ");
     }
 
     #[test]

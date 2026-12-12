@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use super::hex::{HEX_ROW, hex_row, offset_digits};
-use super::layout::{BLOCK, Highlight, ROW_WINDOW, Row, Wrap, decode, layout_row};
+use super::layout::{BLOCK, Encoding, Highlight, ROW_WINDOW, Row, Wrap, decode, layout_row};
 use super::source::Source;
 
 /// Cached blocks (16 x 64 KiB = 1 MiB).
@@ -26,6 +26,7 @@ const WORD_REACH: u64 = 4096;
 pub struct Document<S: Source> {
     source: S,
     len: u64,
+    encoding: Encoding,
     /// Most recently used first.
     cache: Vec<(u64, Rc<Vec<u8>>)>,
     error: Option<String>,
@@ -37,6 +38,7 @@ impl<S: Source> Document<S> {
         Self {
             source,
             len,
+            encoding: Encoding::default(),
             cache: Vec::new(),
             error: None,
         }
@@ -52,6 +54,22 @@ impl<S: Source> Document<S> {
 
     pub fn source(&self) -> &S {
         &self.source
+    }
+
+    /// How text rows read the bytes; UTF-8 until set.
+    pub fn encoding(&self) -> Encoding {
+        self.encoding
+    }
+
+    /// Row starts can differ between encodings (a placeholder per byte is
+    /// wider than most characters), so the caller finds its top row again.
+    pub fn set_encoding(&mut self, encoding: Encoding) {
+        self.encoding = encoding;
+    }
+
+    /// Whether the file is binary: a NUL byte in its first block.
+    pub fn is_binary(&mut self) -> bool {
+        self.bytes(0, BLOCK as usize).contains(&0)
     }
 
     /// The last read error, if any. Failed reads look like the end of the file.
@@ -156,7 +174,8 @@ impl<S: Source> Document<S> {
     }
 
     /// The first character boundary at or after `c`: past a valid multi-byte
-    /// character that starts before `c` and spans it.
+    /// character that starts before `c` and spans it. In UTF-8 whatever the
+    /// encoding, so giant lines break at the same places in both.
     fn snap(&mut self, c: u64) -> u64 {
         let lo = c.saturating_sub(3);
         let bytes = self.bytes(lo, (c - lo) as usize + 4);
@@ -193,7 +212,7 @@ impl<S: Source> Document<S> {
             Some(b) => ((b - start) as usize).min(window.len()),
             None => window.len(),
         };
-        layout_row(&window, start, limit, wrap, hl)
+        layout_row(&window, start, limit, wrap, self.encoding, hl)
     }
 
     /// Up to `n` rows from the row start `top`.
@@ -355,7 +374,7 @@ impl<S: Source> Document<S> {
         let mut units = Vec::new();
         let mut i = 0;
         while i < bytes.len() {
-            let (ch, len) = decode(&bytes[i..]);
+            let (ch, len) = self.encoding.decode(&bytes[i..]);
             let word = ch.is_some_and(|c| c.is_alphanumeric() || c == '_');
             units.push((i, len, word));
             i += len;
@@ -427,7 +446,10 @@ mod tests {
     /// starts that laying out forward produced, and `row_start_at` maps every
     /// byte to the row containing it.
     fn assert_consistent(bytes: Vec<u8>, wrap: Wrap) {
-        let mut d = doc(bytes);
+        assert_doc_consistent(doc(bytes), wrap);
+    }
+
+    fn assert_doc_consistent(mut d: Document<Vec<u8>>, wrap: Wrap) {
         let forward = starts(&mut d, wrap);
         let mut backward = Vec::new();
         let mut top = d.len();
@@ -722,6 +744,44 @@ mod tests {
         assert_eq!(d.word_at(0), 0..3, "at the start of the file");
         assert_eq!(d.word_at(19), 19..21, "at its end");
         assert_eq!(d.word_at(21), 21..21, "past the end");
+    }
+
+    #[test]
+    fn ascii_rows_and_words_have_no_other_characters() {
+        let mut d = doc("Caf\u{e9} x\n");
+        assert_eq!(d.encoding(), Encoding::Utf8);
+        assert_eq!(d.rows(0, 1, Wrap::Off)[0].text, "Caf\u{e9} x");
+        assert_eq!(d.word_at(0), 0..5);
+        d.set_encoding(Encoding::Ascii);
+        assert_eq!(d.rows(0, 1, Wrap::Off)[0].text, "Caf·· x");
+        assert_eq!(d.word_at(0), 0..3);
+        assert_eq!(d.word_at(4), 4..5, "a placeholder alone");
+    }
+
+    #[test]
+    fn up_and_down_agree_in_ascii() {
+        for newline_every in [40, 200_000] {
+            for wrap in [Wrap::Off, Wrap::Columns(80)] {
+                let mut d = doc(noise(200_000, 7, newline_every));
+                d.set_encoding(Encoding::Ascii);
+                assert_doc_consistent(d, wrap);
+            }
+        }
+    }
+
+    #[test]
+    fn a_nul_in_the_first_block_makes_a_file_binary() {
+        assert!(!doc("text \u{e6}\n").is_binary());
+        assert!(!doc("").is_binary());
+        assert!(doc(b"\x7fELF\0".to_vec()).is_binary());
+        let mut late = vec![b'a'; BLOCK as usize];
+        late.push(0);
+        assert!(
+            !doc(late.clone()).is_binary(),
+            "only the first block is read"
+        );
+        late[BLOCK as usize - 1] = 0;
+        assert!(doc(late).is_binary());
     }
 
     #[test]

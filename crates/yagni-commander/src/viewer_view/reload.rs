@@ -109,7 +109,9 @@ impl ViewerView {
         self.cancel_count = start_count(&source, cx);
         self.stamp = source.stamp();
         self.changed = false;
+        let encoding = self.doc.encoding();
         self.doc = Document::new(source);
+        self.doc.set_encoding(encoding);
         self.lines = None;
         self.top_line = None;
         self.selection = None;
@@ -155,6 +157,7 @@ impl ViewerView {
         {
             // It grew past the limits: plain text shows it.
             self.source = None;
+            self.sync_encoding();
             show_message("Source", message, "OK", back, window, cx);
         }
         if self.picture.is_some() {

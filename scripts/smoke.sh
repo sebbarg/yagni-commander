@@ -777,6 +777,24 @@ check "viewer closed" bash -c '! xdotool search --name "/big.txt\$"'
 xdotool windowfocus "$window"
 sleep 0.5
 
+echo "A: a binary file opens in ASCII only, A shows its UTF-8"
+printf 'sm\303\270r\000 \346\227\245\n' >"$left/binary.dat"
+keys ctrl+r
+typed binary
+keys F3
+check "viewer window open" xdotool search --name "^$left/binary.dat\$"
+xdotool windowfocus "$(xdotool search --name "^$left/binary.dat\$" | head -1)"
+sleep 0.5
+shot 10c2-viewer-ascii
+keys a
+shot 10c3-viewer-ascii-off
+keys Escape
+check "viewer closed" bash -c '! xdotool search --name "/binary.dat\$"'
+rm "$left/binary.dat"
+xdotool windowfocus "$window"
+sleep 0.5
+keys ctrl+r
+
 echo "a .md file opens in Markdown mode; search and copy there"
 typed guide
 keys F3

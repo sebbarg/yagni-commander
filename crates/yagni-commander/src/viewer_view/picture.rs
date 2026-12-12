@@ -310,6 +310,8 @@ impl ViewerView {
         self.h_offset = 0;
         self.markdown = None;
         self.source = None;
+        self.ascii = self.doc.is_binary();
+        self.sync_encoding();
         let old = self.picture.take().unwrap_or_default();
         let reading = old.loading.map(|loading| Loading {
             passed: true,

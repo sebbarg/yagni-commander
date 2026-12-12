@@ -886,6 +886,112 @@ mod hex {
     }
 }
 
+mod ascii {
+    use super::*;
+
+    fn open_named(
+        name: &str,
+        bytes: &[u8],
+        cx: &mut TestAppContext,
+    ) -> (tempfile::TempDir, Entity<ViewerView>, VisualTestContext) {
+        setup(cx);
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
+            .unwrap();
+        let window = *cx.windows().last().unwrap();
+        let viewer = viewer_in(window, cx).unwrap();
+        (tmp, viewer, VisualTestContext::from_window(window, cx))
+    }
+
+    /// The first row, and whether the status line says ASCII (else UTF-8).
+    fn first(viewer: &Entity<ViewerView>, cx: &mut VisualTestContext) -> (String, bool) {
+        let row = shown(viewer, cx)[0].clone();
+        let status = viewer.update(cx, |v, cx| v.status_text(cx));
+        let ascii = status.contains("wrap · ASCII · ");
+        assert_ne!(ascii, status.contains("wrap · UTF-8 · "), "{status}");
+        (row, ascii)
+    }
+
+    #[gpui_kit::test]
+    fn a_binary_file_opens_in_ascii_and_a_toggles(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut cx) = view("\0æ日 x\n".as_bytes(), cx);
+        assert_eq!(first(&viewer, &mut cx), ("······ x".into(), true));
+        cx.simulate_keystrokes("a");
+        assert_eq!(first(&viewer, &mut cx), ("·æ日 x".into(), false));
+        cx.simulate_keystrokes("a");
+        assert_eq!(first(&viewer, &mut cx), ("······ x".into(), true));
+    }
+
+    #[gpui_kit::test]
+    fn a_text_file_opens_in_utf8_and_a_toggles(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut cx) = view("smørrebrød\n".as_bytes(), cx);
+        assert_eq!(first(&viewer, &mut cx), ("smørrebrød".into(), false));
+        cx.simulate_keystrokes("a");
+        assert_eq!(first(&viewer, &mut cx), ("sm··rrebr··d".into(), true));
+    }
+
+    #[gpui_kit::test]
+    fn a_keeps_the_place_and_the_mode_survives_hex(cx: &mut TestAppContext) {
+        let text = "æøå ord ".repeat(2000);
+        let (_tmp, viewer, mut cx) = view(text.as_bytes(), cx);
+        cx.simulate_keystrokes("w pagedown pagedown");
+        shown(&viewer, &mut cx);
+        let top = viewer.read_with(&cx, |v, _| v.top());
+        assert!(top > 0);
+        cx.simulate_keystrokes("a");
+        shown(&viewer, &mut cx);
+        let (now, end) = viewer.read_with(&cx, |v, _| (v.top(), v.drawn[0].end));
+        assert!(now <= top && top < end, "{now}..{end} holds {top}");
+        cx.simulate_keystrokes("h a t");
+        assert!(first(&viewer, &mut cx).1, "A does nothing in hex");
+    }
+
+    #[gpui_kit::test]
+    fn a_does_nothing_over_other_modes(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut cx) = view("# æ\n".as_bytes(), cx);
+        cx.simulate_keystrokes("m a t");
+        assert_eq!(first(&viewer, &mut cx), ("# æ".into(), false));
+        cx.simulate_keystrokes("s a t");
+        assert_eq!(first(&viewer, &mut cx), ("# æ".into(), false));
+    }
+
+    #[gpui_kit::test]
+    fn source_mode_shows_everything(cx: &mut TestAppContext) {
+        // A NUL is valid UTF-8, so source mode takes the file.
+        let (_tmp, viewer, mut cx) = open_named("a.rs", "// æ\0\n".as_bytes(), cx);
+        assert!(viewer.read_with(&cx, |v, _| v.source().is_some()));
+        assert_eq!(first(&viewer, &mut cx), ("// æ·".into(), false));
+        cx.simulate_keystrokes("t");
+        assert_eq!(first(&viewer, &mut cx), ("// ···".into(), true));
+        cx.simulate_keystrokes("s");
+        assert_eq!(first(&viewer, &mut cx), ("// æ·".into(), false));
+    }
+
+    #[gpui_kit::test]
+    fn reload_keeps_the_choice(cx: &mut TestAppContext) {
+        let (tmp, viewer, mut cx) = view("\0æ\n".as_bytes(), cx);
+        cx.simulate_keystrokes("a");
+        std::fs::write(tmp.path().join("file.txt"), "\0ø\n").unwrap();
+        cx.simulate_keystrokes("ctrl-r");
+        assert_eq!(first(&viewer, &mut cx), ("·ø".into(), false));
+        cx.simulate_keystrokes("a");
+        std::fs::write(tmp.path().join("file.txt"), "å\n").unwrap();
+        cx.simulate_keystrokes("ctrl-r");
+        assert_eq!(first(&viewer, &mut cx), ("··".into(), true));
+    }
+
+    #[gpui_kit::test]
+    fn copy_takes_the_bytes_behind_the_placeholders(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut cx) = view("smørrebrød\n".as_bytes(), cx);
+        cx.simulate_keystrokes("a ctrl-a ctrl-c");
+        assert!(first(&viewer, &mut cx).1);
+        let copied = cx.read_from_clipboard().and_then(|item| item.text());
+        assert_eq!(copied.as_deref(), Some("smørrebrød\n"));
+    }
+}
+
 mod select {
     use super::*;
     use gpui_kit::{Modifiers, MouseButton, Pixels, Point};
@@ -2187,6 +2293,12 @@ mod help {
             ..markdown
         }));
         assert!(Needs::Text.met(text) && !Needs::Text.met(hex) && !Needs::Text.met(markdown));
+        let source = Modes {
+            source: true,
+            ..text
+        };
+        assert!(Needs::PlainText.met(text) && !Needs::PlainText.met(hex));
+        assert!(Needs::Text.met(source) && !Needs::PlainText.met(source));
         assert!(Needs::NotMarkdown.met(hex) && !Needs::NotMarkdown.met(markdown));
         assert!(!Needs::NotText.met(text) && Needs::NotText.met(hex));
         assert!(Needs::NotText.met(markdown));
@@ -3026,6 +3138,10 @@ mod image_mode {
         vcx.simulate_keystrokes("i pagedown");
         settle(&viewer, &mut vcx);
         assert!(viewer.read_with(&vcx, |v, _| v.markdown().is_none()));
+        assert_eq!(
+            viewer.read_with(&vcx, |v, _| v.doc.encoding()),
+            Encoding::Ascii
+        );
         vcx.simulate_keystrokes("t");
         assert!(shown(&viewer, &mut vcx)[0].contains("PNG"));
         vcx.simulate_keystrokes("pageup");

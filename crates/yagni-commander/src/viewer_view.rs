@@ -18,8 +18,8 @@ use yagni_commander_core::find::text::Text;
 use yagni_commander_core::format_size;
 use yagni_commander_core::launch;
 use yagni_commander_core::viewer::{
-    Album, Direction, Document, FileSource, FileStamp, Flip, Highlight, LineIndex, Row, Visible,
-    Wrap, is_picture_name,
+    Album, Direction, Document, Encoding, FileSource, FileStamp, Flip, Highlight, LineIndex, Row,
+    Visible, Wrap, is_picture_name,
 };
 use yagni_commander_core::watch::PanelWatcher;
 
@@ -27,7 +27,7 @@ use crate::actions::VIEWER_CONTEXT;
 use crate::actions::viewer::{
     Close, Copy as CopySelection, Edit, End, Find, FindNext, FindPrevious, Help, LineDown, LineUp,
     PageDown, PageUp, PickLanguage, Reload, ScrollLeft, ScrollRight, SelectAll, ShowHex, ShowImage,
-    ShowMarkdown, ShowSource, ShowText, Start, ToggleWrap, ZoomIn, ZoomOut, ZoomReset,
+    ShowMarkdown, ShowSource, ShowText, Start, ToggleAscii, ToggleWrap, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::app_state::AppState;
 use crate::file_manager::commands::{configured_editor, show_error, show_message};
@@ -134,6 +134,9 @@ pub struct ViewerView {
     wrap: bool,
     /// Hex mode (`H`); `wrap` is kept for the way back.
     hex: bool,
+    /// Text mode shows ASCII only (`A`); on from the start for a binary
+    /// file. Source mode, whose files are UTF-8, shows everything.
+    ascii: bool,
     /// Markdown mode (`M`), over the text or hex mode kept below it.
     markdown: Option<Markdown>,
     /// Source mode (`S`): the text mode, with syntax colors.
@@ -219,15 +222,19 @@ impl ViewerView {
             .then(|| reload::watch_file(&path, cx))
             .flatten();
 
-        Self {
+        let stamp = source.stamp();
+        let mut doc = Document::new(source);
+        let ascii = doc.is_binary();
+        let mut view = Self {
             path,
-            stamp: source.stamp(),
+            stamp,
             changed: false,
             _watcher: watcher,
-            doc: Document::new(source),
+            doc,
             focus,
             wrap: cx.try_global::<Wrapping>().is_some_and(|w| w.0),
             hex: false,
+            ascii,
             markdown: None,
             source: None,
             picture: None,
@@ -258,7 +265,9 @@ impl ViewerView {
             wheel_cols: 0.0,
             _subscriptions: subscriptions,
             temp,
-        }
+        };
+        view.sync_encoding();
+        view
     }
 
     fn layout(&self) -> Wrap {
@@ -310,6 +319,31 @@ impl ViewerView {
         self.wrap = !self.wrap;
         cx.set_global(Wrapping(self.wrap));
         self.relayout(cx);
+    }
+
+    /// `A`: ASCII only or UTF-8, in text mode.
+    fn toggle_ascii(&mut self, cx: &mut Context<Self>) {
+        if self.hex || self.markdown.is_some() || self.picture.is_some() || self.source.is_some() {
+            return;
+        }
+        self.ascii = !self.ascii;
+        self.sync_encoding();
+        cx.notify();
+    }
+
+    /// Reads the rows as the mode says, after a change of `ascii`, `source`
+    /// or the file. Rows can start elsewhere then: the one holding the top
+    /// byte goes on top.
+    pub(super) fn sync_encoding(&mut self) {
+        let encoding = if self.ascii && self.source.is_none() {
+            Encoding::Ascii
+        } else {
+            Encoding::Utf8
+        };
+        if self.doc.encoding() != encoding {
+            self.doc.set_encoding(encoding);
+            self.top = self.doc.row_start_at(self.top, self.layout());
+        }
     }
 
     /// `M`: Markdown mode, over the text or hex mode, which stays below it,
@@ -374,6 +408,7 @@ impl ViewerView {
         self.leave_picture(window, cx);
         self.leave_markdown(cx);
         self.source = None;
+        self.sync_encoding();
         if self.hex != hex {
             self.hex = hex;
             self.relayout(cx);
@@ -538,7 +573,8 @@ impl ViewerView {
         self.doc.marked_rows(self.top, n, self.layout(), hl)
     }
 
-    /// "file.txt · 1.2 MiB · 37% · wrap · line 120 of 5,000", or in image
+    /// "file.txt · 1.2 MiB · 37% · wrap · UTF-8 · line 120 of 5,000" (or
+    /// ASCII), or in image
     /// mode "b.png · 2 / 14 · 1.2 MiB · image · 800x600 · PNG". Source mode's
     /// language is drawn apart, at the right (`language_button`).
     pub(crate) fn status_text(&mut self, cx: &App) -> String {
@@ -575,6 +611,10 @@ impl ViewerView {
             );
         }
         let wrap = if self.wrap { "wrap" } else { "no wrap" };
+        let encoding = match self.doc.encoding() {
+            Encoding::Ascii => "ASCII",
+            Encoding::Utf8 => "UTF-8",
+        };
         let line = match &self.lines {
             None => "counting lines...".to_owned(),
             Some(index) => {
@@ -594,7 +634,7 @@ impl ViewerView {
             }
         };
         format!(
-            "{name} · {} · {percent}% · {wrap} · {line}",
+            "{name} · {} · {percent}% · {wrap} · {encoding} · {line}",
             format_size(len)
         )
     }
@@ -957,6 +997,7 @@ impl Render for ViewerView {
                 cx.listener(|this, _: &End, window, cx| this.move_view(Scroll::End, window, cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleWrap, _, cx| this.toggle_wrap(cx)))
+            .on_action(cx.listener(|this, _: &ToggleAscii, _, cx| this.toggle_ascii(cx)))
             .on_action(
                 cx.listener(|this, _: &ShowText, window, cx| this.show_bytes(false, window, cx)),
             )

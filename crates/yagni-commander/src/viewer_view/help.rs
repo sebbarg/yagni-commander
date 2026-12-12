@@ -22,6 +22,8 @@ pub(super) enum Needs {
     Moves,
     /// The text view (`W`): neither hex nor Markdown.
     Text,
+    /// Text mode without source mode's colors (`A`).
+    PlainText,
     /// Another mode than text (`T`).
     NotText,
     /// Another mode than hex (`H`).
@@ -64,6 +66,7 @@ impl Needs {
             Needs::Sideways => (m.sideways && !m.markdown && !m.image) || (m.image && m.zoomed),
             Needs::Moves => !m.image || m.zoomed,
             Needs::Text => !m.hex && !m.markdown && !m.image,
+            Needs::PlainText => Needs::Text.met(m) && !m.source,
             Needs::NotText => m.hex || m.markdown || m.image || m.source,
             Needs::NotHex => !m.hex || m.markdown || m.image,
             Needs::NotMarkdown => !m.markdown || m.image,
@@ -109,6 +112,7 @@ pub(super) const COLUMNS: [&[(&str, &[Entry])]; 2] = [
                 entry(&["i"], "Image", Needs::NotImage),
                 entry(&["l"], "Language", Needs::Source),
                 entry(&["w"], "Wrap on, off", Needs::Text),
+                entry(&["a"], "ASCII only on, off", Needs::PlainText),
                 entry(&["ctrl-=", "ctrl--"], "Zoom in, out", Needs::Always),
                 entry(&["ctrl-0"], "Reset zoom", Needs::Always),
             ],
