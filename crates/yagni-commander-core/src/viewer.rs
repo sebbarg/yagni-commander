@@ -1,6 +1,7 @@
 //! The F3 viewer's byte work: reading huge files by position, splitting them
 //! into display rows, and counting lines in the background. No gpui here.
 
+mod album;
 mod copy;
 mod document;
 mod hex;
@@ -12,6 +13,7 @@ mod search;
 mod source;
 mod syntax;
 
+pub use album::{Album, Flip};
 pub use copy::{COPY_CAP, Copy, TooLarge};
 pub use document::Document;
 pub use hex::{HEX_ROW, offset_digits};

@@ -43,7 +43,7 @@ fn view(
     let tmp = tempfile::tempdir().unwrap();
     let path = tmp.path().join("file.txt");
     std::fs::write(&path, text).unwrap();
-    cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, cx))
+    cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
         .unwrap();
     let window = *cx.windows().last().unwrap();
     let viewer = viewer_in(window, cx).expect("a viewer window");
@@ -129,7 +129,7 @@ fn the_next_viewer_opens_in_the_last_wrap_mode(cx: &mut TestAppContext) {
     assert!(first.read_with(&first_cx, |v, _| v.wraps()));
     let open_one = |cx: &mut TestAppContext| {
         let path = tmp.path().join("file.txt");
-        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, cx))
+        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
@@ -364,8 +364,8 @@ fn closing_the_main_window_closes_the_viewers(cx: &mut TestAppContext) {
     std::fs::write(&path, b"x").unwrap();
     cx.update(|cx| {
         crate::windows::close_all_when_main_closes(main, cx).detach();
-        open(path.clone(), &path, main_bounds(), None, None, cx).unwrap();
-        open(path.clone(), &path, main_bounds(), None, None, cx).unwrap();
+        open(path.clone(), &path, main_bounds(), None, None, None, cx).unwrap();
+        open(path.clone(), &path, main_bounds(), None, None, None, cx).unwrap();
     });
     cx.run_until_parked();
     assert_eq!(cx.windows().len(), 3);
@@ -664,7 +664,7 @@ mod search {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("other.txt");
         std::fs::write(&path, b"Two two\n").unwrap();
-        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, cx))
+        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
         let window = *cx.windows().last().unwrap();
         let other = viewer_in(window, cx).unwrap();
@@ -736,7 +736,7 @@ mod search {
         let cols = first.read_with(&vcx, |v, _| v.cols) as usize;
         let path = tmp.path().join("wide.txt");
         std::fs::write(&path, format!("{}abcdef\n", "x".repeat(cols - 3))).unwrap();
-        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, cx))
+        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
@@ -759,8 +759,18 @@ mod search {
             pattern: "LINE 700".into(),
             ..Text::default()
         };
-        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, Some(text), cx))
-            .unwrap();
+        cx.update(|cx| {
+            open(
+                path.clone(),
+                &path,
+                main_bounds(),
+                None,
+                Some(text),
+                None,
+                cx,
+            )
+        })
+        .unwrap();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         let mut vcx = VisualTestContext::from_window(window, cx);
@@ -1261,7 +1271,7 @@ mod zoom {
         cx.simulate_keystrokes("ctrl-= ctrl-= ctrl-= ctrl-=");
         cx.run_until_parked();
         let path = tmp.path().join("file.txt");
-        cx.update(|_, cx| open(path.clone(), &path, main_bounds(), None, None, cx))
+        cx.update(|_, cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
         let window = *cx.windows().last().unwrap();
         let second = viewer_in(window, &mut cx).unwrap();
@@ -1372,8 +1382,18 @@ mod edit {
         let path = temp.path().join("entry.txt");
         std::fs::write(&path, b"text\n").unwrap();
         let out = temp.path().join("out");
-        cx.update(|cx| open(path.clone(), &path, main_bounds(), Some(temp), None, cx))
-            .unwrap();
+        cx.update(|cx| {
+            open(
+                path.clone(),
+                &path,
+                main_bounds(),
+                Some(temp),
+                None,
+                None,
+                cx,
+            )
+        })
+        .unwrap();
         let window = *cx.windows().last().unwrap();
         let mut cx = VisualTestContext::from_window(window, cx);
         set_editor(&recording_editor(&out), &mut cx);
@@ -1671,7 +1691,7 @@ Last paragraph.
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join(name);
         std::fs::write(&path, bytes).unwrap();
-        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, search, cx))
+        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, search, None, cx))
             .unwrap();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
@@ -2076,7 +2096,7 @@ mod help {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("n".repeat(200));
         std::fs::write(&path, b"x\n").unwrap();
-        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, cx))
+        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
         let window = *cx.windows().last().unwrap();
         let mut vcx = VisualTestContext::from_window(window, cx);
@@ -2201,6 +2221,16 @@ mod help {
         };
         assert!(Needs::Moves.met(zoomed) && Needs::Sideways.met(zoomed));
         assert!(!Needs::Text.met(zoomed) && !Needs::NotImage.met(zoomed));
+        let album = Modes {
+            album: true,
+            ..text
+        };
+        assert!(!Needs::Album.met(album), "the text view's pages");
+        assert!(!Needs::Album.met(image), "no other picture");
+        assert!(Needs::Album.met(Modes {
+            album: true,
+            ..image
+        }));
     }
 }
 
@@ -2215,8 +2245,9 @@ mod reload {
 
     /// What the watcher reports after a change.
     fn report(viewer: &Entity<ViewerView>, cx: &mut VisualTestContext) {
-        let stamp = FileStamp::of(&file(viewer, cx));
-        viewer.update(cx, |v, cx| v.file_seen(stamp, cx));
+        let path = file(viewer, cx);
+        let stamp = FileStamp::of(&path);
+        viewer.update(cx, |v, cx| v.file_seen(&path, stamp, cx));
     }
 
     fn changed(viewer: &Entity<ViewerView>, cx: &VisualTestContext) -> bool {
@@ -2389,8 +2420,18 @@ mod reload {
         let path = tmp.path().join("entry.txt");
         std::fs::write(&path, b"old\n").unwrap();
         let copy = tempfile::tempdir().unwrap();
-        cx.update(|cx| open(path.clone(), &path, main_bounds(), Some(copy), None, cx))
-            .unwrap();
+        cx.update(|cx| {
+            open(
+                path.clone(),
+                &path,
+                main_bounds(),
+                Some(copy),
+                None,
+                None,
+                cx,
+            )
+        })
+        .unwrap();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         let mut cx = VisualTestContext::from_window(window, cx);
@@ -2427,7 +2468,7 @@ mod image_mode {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join(name);
         std::fs::write(&path, bytes).unwrap();
-        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, search, cx))
+        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, search, None, cx))
             .unwrap();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
@@ -2514,6 +2555,23 @@ mod image_mode {
         let text = viewer.update(&mut vcx, |v, cx| v.status_text(cx));
         assert!(text.ends_with("image · loading..."), "{text}");
         settle(&viewer, &mut vcx);
+    }
+
+    #[gpui_kit::test]
+    fn a_picture_shows_within_10_ms_of_being_read(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut vcx) = open_named("a.png", &png(3, 2), None, cx);
+        // The read is on a real thread: give it longer if the machine is busy.
+        for ms in [50, 100, 200, 400, 800, 1600] {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_millis(10));
+            vcx.run_until_parked();
+            if !viewer.read_with(&vcx, |v, _| v.picture().unwrap().is_loading()) {
+                return;
+            }
+            vcx.simulate_keystrokes("ctrl-r"); // a new read, polled from its start
+        }
+        panic!("the picture was not looked for within 10 ms");
     }
 
     #[gpui_kit::test]
@@ -2746,26 +2804,262 @@ mod image_mode {
     }
 
     #[gpui_kit::test]
-    fn the_moving_keys_move_a_zoomed_picture_to_its_edges(cx: &mut TestAppContext) {
+    fn the_arrows_move_a_zoomed_picture_to_its_edges(cx: &mut TestAppContext) {
         let (_tmp, _viewer, mut vcx) = zoomed_png(cx);
         vcx.simulate_keystrokes("ctrl-= ctrl-=");
         let (start, area) = drawn(&mut vcx);
         vcx.simulate_keystrokes("down right");
         let (moved, _) = drawn(&mut vcx);
         assert!(moved.top() < start.top() && moved.left() < start.left());
+        let mut press = |key: &str| {
+            for _ in 0..20 {
+                vcx.simulate_keystrokes(key);
+            }
+            drawn(&mut vcx).0
+        };
+        assert_eq!(press("down").bottom(), area.bottom(), "never past it");
+        assert_eq!(press("up").top(), area.top());
+        assert_eq!(press("right").right(), area.right());
+        assert_eq!(press("left").left(), area.left());
+    }
+
+    /// A viewer on file `at` of `files`, which it can flip through.
+    fn open_album(
+        files: &[(&str, &[u8])],
+        at: usize,
+        cx: &mut TestAppContext,
+    ) -> (tempfile::TempDir, Entity<ViewerView>, VisualTestContext) {
+        setup(cx);
+        let tmp = tempfile::tempdir().unwrap();
+        let paths: Vec<_> = files
+            .iter()
+            .map(|(name, bytes)| {
+                let path = tmp.path().join(name);
+                std::fs::write(&path, bytes).unwrap();
+                path
+            })
+            .collect();
+        let path = paths[at].clone();
+        let album = Album::new(paths, at);
+        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, album, cx))
+            .unwrap();
+        let window = *cx.windows().last().unwrap();
+        let viewer = viewer_in(window, cx).unwrap();
+        (tmp, viewer, VisualTestContext::from_window(window, cx))
+    }
+
+    /// Three pictures, 10, 20 and 30 pixels wide, the first one shown.
+    fn three(
+        cx: &mut TestAppContext,
+    ) -> (tempfile::TempDir, Entity<ViewerView>, VisualTestContext) {
+        let files = [png(10, 5), png(20, 5), png(30, 5)];
+        let files = [
+            ("a.png", &files[0][..]),
+            ("b.png", &files[1][..]),
+            ("c.png", &files[2][..]),
+        ];
+        let (tmp, viewer, mut vcx) = open_album(&files, 0, cx);
+        settle(&viewer, &mut vcx);
+        (tmp, viewer, vcx)
+    }
+
+    /// The status line without the file's size: "b.png · 2 / 3 · ...".
+    fn flipped(viewer: &Entity<ViewerView>, cx: &mut VisualTestContext) -> String {
+        let text = status(viewer, cx);
+        let parts: Vec<_> = text.split(" · ").collect();
+        [&parts[..2], &parts[3..]].concat().join(" · ")
+    }
+
+    #[gpui_kit::test]
+    fn page_keys_flip_through_the_pictures_and_stop_at_the_ends(cx: &mut TestAppContext) {
+        let (tmp, viewer, mut vcx) = three(cx);
+        assert_eq!(
+            flipped(&viewer, &mut vcx),
+            "a.png · 1 / 3 · image · 10x5 · PNG"
+        );
+        vcx.simulate_keystrokes("pageup");
+        assert!(flipped(&viewer, &mut vcx).starts_with("a.png · 1 / 3"));
+        vcx.simulate_keystrokes("pagedown");
+        assert_eq!(
+            flipped(&viewer, &mut vcx),
+            "b.png · 2 / 3 · image · 20x5 · PNG"
+        );
+        let path = viewer.read_with(&vcx, |v, _| v.path().to_path_buf());
+        assert_eq!(path, tmp.path().join("b.png"), "F4 and Ctrl-R follow");
+        vcx.simulate_keystrokes("pagedown");
+        assert!(flipped(&viewer, &mut vcx).starts_with("c.png · 3 / 3"));
+        vcx.simulate_keystrokes("pagedown");
+        assert!(flipped(&viewer, &mut vcx).starts_with("c.png · 3 / 3"));
+        vcx.simulate_keystrokes("pageup");
+        assert!(flipped(&viewer, &mut vcx).starts_with("b.png · 2 / 3"));
+    }
+
+    #[gpui_kit::test]
+    fn home_and_end_show_the_first_and_last_picture(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut vcx) = three(cx);
         vcx.simulate_keystrokes("end");
-        let (bottom, _) = drawn(&mut vcx);
-        assert_eq!(bottom.bottom(), area.bottom(), "stops at the edge");
-        vcx.simulate_keystrokes("pagedown down");
-        assert_eq!(drawn(&mut vcx).0, bottom, "never past it");
+        assert!(flipped(&viewer, &mut vcx).starts_with("c.png · 3 / 3"));
         vcx.simulate_keystrokes("home");
-        assert_eq!(drawn(&mut vcx).0.top(), area.top());
-        for _ in 0..20 {
-            vcx.simulate_keystrokes("left");
-        }
-        assert_eq!(drawn(&mut vcx).0.left(), area.left());
-        vcx.simulate_keystrokes("pageup up");
-        assert_eq!(drawn(&mut vcx).0.top(), area.top());
+        assert!(flipped(&viewer, &mut vcx).starts_with("a.png · 1 / 3"));
+    }
+
+    #[gpui_kit::test]
+    fn a_zoomed_picture_flips_too_and_the_next_one_fits(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut vcx) = three(cx);
+        vcx.simulate_keystrokes("ctrl-= ctrl-=");
+        assert!(status(&viewer, &mut vcx).ends_with("200%"));
+        vcx.simulate_keystrokes("pagedown");
+        assert!(flipped(&viewer, &mut vcx).ends_with("20x5 · PNG"));
+    }
+
+    #[gpui_kit::test]
+    fn the_old_picture_stays_until_the_new_one_is_read(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut vcx) = three(cx);
+        vcx.simulate_keystrokes("ctrl-=");
+        let (before, _) = drawn(&mut vcx);
+        let image = |vcx: &VisualTestContext| {
+            viewer.read_with(vcx, |v, _| v.picture().unwrap().image().unwrap().clone())
+        };
+        let old = image(&vcx);
+        vcx.simulate_keystrokes("pagedown");
+        assert_eq!(drawn(&mut vcx).0, before, "no jump to fit meanwhile");
+        let text = viewer.update(&mut vcx, |v, cx| v.status_text(cx));
+        assert!(text.starts_with("b.png"), "{text}");
+        assert!(
+            text.ends_with("loading..."),
+            "not the old one's size: {text}"
+        );
+        // The zoom is the old picture's: it can't be changed any more.
+        vcx.simulate_keystrokes("ctrl-= ctrl-0");
+        assert_eq!(drawn(&mut vcx).0, before);
+        assert!(flipped(&viewer, &mut vcx).ends_with("20x5 · PNG"));
+        assert!(!vcx.update(|window, _| window.has_image_atlas_entry(&old)));
+    }
+
+    #[gpui_kit::test]
+    fn flipping_on_before_a_picture_is_read_shows_only_the_last(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut vcx) = three(cx);
+        vcx.simulate_keystrokes("pagedown pagedown");
+        assert_eq!(
+            viewer.read_with(&vcx, |v, _| v.reads_started()),
+            2,
+            "the first, and b's: c's waits for it, so a held key can't pile up reads"
+        );
+        assert_eq!(
+            flipped(&viewer, &mut vcx),
+            "c.png · 3 / 3 · image · 30x5 · PNG"
+        );
+        assert_eq!(viewer.read_with(&vcx, |v, _| v.reads_started()), 3);
+    }
+
+    #[gpui_kit::test]
+    fn a_deleted_picture_is_skipped_and_not_counted(cx: &mut TestAppContext) {
+        let (tmp, viewer, mut vcx) = three(cx);
+        std::fs::remove_file(tmp.path().join("b.png")).unwrap();
+        vcx.simulate_keystrokes("pagedown");
+        assert!(flipped(&viewer, &mut vcx).starts_with("c.png · 2 / 2"));
+        assert!(!dialog_open(&mut vcx));
+        std::fs::remove_file(tmp.path().join("a.png")).unwrap();
+        vcx.simulate_keystrokes("home");
+        let text = status(&viewer, &mut vcx);
+        assert!(text.starts_with("c.png"), "{text}");
+        assert!(!text.contains(" / "), "the only one left: {text}");
+    }
+
+    #[gpui_kit::test]
+    fn a_picture_that_cannot_be_opened_says_so_and_is_passed(cx: &mut TestAppContext) {
+        let (tmp, viewer, mut vcx) = three(cx);
+        std::fs::remove_file(tmp.path().join("b.png")).unwrap();
+        std::fs::create_dir(tmp.path().join("b.png")).unwrap();
+        vcx.simulate_keystrokes("pagedown");
+        assert!(dialog_open(&mut vcx));
+        assert!(status(&viewer, &mut vcx).starts_with("a.png"));
+        vcx.simulate_keystrokes("enter");
+        assert!(!dialog_open(&mut vcx));
+        vcx.simulate_keystrokes("pagedown");
+        assert!(flipped(&viewer, &mut vcx).starts_with("c.png · 2 / 2"));
+    }
+
+    #[gpui_kit::test]
+    fn a_damaged_picture_says_so_and_flipping_goes_on(cx: &mut TestAppContext) {
+        let picture = png(10, 5);
+        let files = [
+            ("a.png", &picture[..]),
+            ("b.png", b"no picture\n"),
+            ("c.png", &picture[..]),
+        ];
+        let (_tmp, viewer, mut vcx) = open_album(&files, 0, cx);
+        settle(&viewer, &mut vcx);
+        vcx.simulate_keystrokes("pagedown");
+        assert_eq!(
+            flipped(&viewer, &mut vcx),
+            "b.png · 2 / 3 · image · can't be shown"
+        );
+        assert!(dialog_open(&mut vcx));
+        vcx.simulate_keystrokes("enter");
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            vcx.debug_bounds("viewer-picture-image").is_none(),
+            "not the one before it"
+        );
+        vcx.simulate_keystrokes("pagedown");
+        assert!(flipped(&viewer, &mut vcx).starts_with("c.png · 3 / 3"));
+        vcx.simulate_keystrokes("pageup");
+        settle(&viewer, &mut vcx);
+        vcx.simulate_keystrokes("enter t");
+        assert_eq!(shown(&viewer, &mut vcx)[0], "no picture");
+    }
+
+    #[gpui_kit::test]
+    fn the_modes_below_show_the_new_file(cx: &mut TestAppContext) {
+        let picture = png(10, 5);
+        let files = [("a.svg", SVG.as_bytes()), ("b.png", &picture[..])];
+        let (_tmp, viewer, mut vcx) = open_album(&files, 0, cx);
+        settle(&viewer, &mut vcx);
+        vcx.simulate_keystrokes("s");
+        assert!(viewer.read_with(&vcx, |v, _| v.source().is_some()));
+        vcx.simulate_keystrokes("i pagedown");
+        settle(&viewer, &mut vcx);
+        assert!(viewer.read_with(&vcx, |v, _| v.source().is_none()));
+        vcx.simulate_keystrokes("pageup m");
+        assert!(viewer.read_with(&vcx, |v, _| v.markdown().is_some()));
+        vcx.simulate_keystrokes("i pagedown");
+        settle(&viewer, &mut vcx);
+        assert!(viewer.read_with(&vcx, |v, _| v.markdown().is_none()));
+        vcx.simulate_keystrokes("t");
+        assert!(shown(&viewer, &mut vcx)[0].contains("PNG"));
+        vcx.simulate_keystrokes("pageup");
+        assert!(status(&viewer, &mut vcx).starts_with("b.png"), "text pages");
+    }
+
+    #[gpui_kit::test]
+    fn a_report_on_the_picture_before_lights_nothing(cx: &mut TestAppContext) {
+        let (tmp, viewer, mut vcx) = three(cx);
+        let (a, b) = (tmp.path().join("a.png"), tmp.path().join("b.png"));
+        let seen = |path: &std::path::Path, vcx: &mut VisualTestContext| {
+            let stamp = FileStamp::of(path);
+            viewer.update(vcx, |v, cx| v.file_seen(path, stamp, cx));
+            viewer.read_with(vcx, |v, _| v.changed)
+        };
+        std::fs::write(&a, png(11, 5)).unwrap();
+        assert!(seen(&a, &mut vcx));
+        vcx.simulate_keystrokes("pagedown");
+        settle(&viewer, &mut vcx);
+        assert!(!viewer.read_with(&vcx, |v, _| v.changed), "a new file");
+        assert!(!seen(&a, &mut vcx));
+        std::fs::write(&b, png(21, 5)).unwrap();
+        assert!(seen(&b, &mut vcx));
+    }
+
+    #[gpui_kit::test]
+    fn without_other_pictures_the_page_keys_do_nothing(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut vcx) = zoomed_png(cx);
+        vcx.simulate_keystrokes("ctrl-= ctrl-=");
+        let before = drawn(&mut vcx).0;
+        vcx.simulate_keystrokes("pagedown pageup end home");
+        assert_eq!(drawn(&mut vcx).0, before);
+        let text = status(&viewer, &mut vcx);
+        assert!(!text.contains(" / "), "{text}");
     }
 
     #[gpui_kit::test]
@@ -2842,7 +3136,7 @@ mod source_mode {
         let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join(name);
         std::fs::write(&path, bytes).unwrap();
-        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, search, cx))
+        cx.update(|cx| open(path.clone(), &path, main_bounds(), None, search, None, cx))
             .unwrap();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
@@ -3072,7 +3366,7 @@ mod source_mode {
         ) -> (Entity<ViewerView>, VisualTestContext) {
             let path = dir.join(name);
             std::fs::write(&path, bytes).unwrap();
-            cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, cx))
+            cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
                 .unwrap();
             let window = *cx.windows().last().unwrap();
             let viewer = viewer_in(window, cx).unwrap();

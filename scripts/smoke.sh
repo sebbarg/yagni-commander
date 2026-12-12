@@ -818,6 +818,8 @@ w,h=640,360
 raw=b"".join(b"\0"+bytes(v for x in range(w) for v in (x*255//w,y*255//h,120)) for y in range(h))
 def chunk(t,d): return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d))
 open(sys.argv[1],"wb").write(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b""))' "$left/photo.png"
+convert -size 360x640 gradient:orange-navy "$left/photo2.png"
+echo "not a picture" >"$left/photo3.png"
 keys ctrl+r
 typed photo
 keys Escape F3
@@ -833,14 +835,27 @@ shot 10g2-viewer-image-again
 keys question
 sleep 0.3
 shot 10g3-viewer-image-keys
-keys question ctrl+equal ctrl+equal ctrl+equal End End
+keys question ctrl+equal ctrl+equal ctrl+equal Down Down Down Down Down Down
 sleep 0.5
 shot 10g4-viewer-image-zoomed
-keys ctrl+0 Escape
+echo "PageDown, PageUp, Home and End flip through the folder's pictures"
+keys Next
+check "PageDown shows the next picture" xdotool search --name "^$left/photo2.png\$"
+sleep 1
+shot 10g4a-viewer-image-next
+keys End
+check "End shows the last picture" xdotool search --name "^$left/photo3.png\$"
+sleep 1
+shot 10g4b-viewer-image-damaged
+keys Return Prior Prior
+check "PageUp goes back, past a damaged one" xdotool search --name "^$left/photo.png\$"
+sleep 1
+shot 10g4c-viewer-image-back
+keys Escape
 check "image viewer closed" bash -c '! xdotool search --name "/photo.png\$"'
 xdotool windowfocus "$window"
 sleep 0.5
-rm "$left/photo.png"
+rm "$left"/photo*.png
 keys ctrl+r
 sleep 0.5
 

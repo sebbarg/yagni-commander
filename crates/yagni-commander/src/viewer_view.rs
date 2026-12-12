@@ -18,8 +18,8 @@ use yagni_commander_core::find::text::Text;
 use yagni_commander_core::format_size;
 use yagni_commander_core::launch;
 use yagni_commander_core::viewer::{
-    Direction, Document, FileSource, FileStamp, Highlight, LineIndex, Row, Visible, Wrap,
-    is_picture_name,
+    Album, Direction, Document, FileSource, FileStamp, Flip, Highlight, LineIndex, Row, Visible,
+    Wrap, is_picture_name,
 };
 use yagni_commander_core::watch::PanelWatcher;
 
@@ -75,6 +75,7 @@ pub fn window_title(shown: &Path) -> String {
 /// `temp`: the private copy of an archive entry that `path` is in, deleted
 /// with the window.
 /// `search`: Alt-F7's text, searched for from the start of the file.
+/// `album`: the pictures image mode flips through, at `path`.
 /// A Markdown file or an image (by the extension) opens in that mode, unless
 /// it is opened for a search, whose match is in the file's text; a file with
 /// a grammar opens in source mode (also for a search: its rows are the
@@ -85,6 +86,7 @@ pub fn open(
     main: WindowBounds,
     temp: Option<tempfile::TempDir>,
     search: Option<Text>,
+    album: Option<Album>,
     cx: &mut App,
 ) -> io::Result<()> {
     let source = FileSource::open(&path)?;
@@ -99,6 +101,7 @@ pub fn open(
             let markdown = search.is_none() && markdown::is_markdown_name(&path);
             let picture = search.is_none() && is_picture_name(&path);
             let mut view = ViewerView::new(path, source, temp, window, cx);
+            view.album = album;
             window.set_window_title(&window_title(shown));
             // Over the limits a mode isn't taken, quietly: nobody asked.
             if picture {
@@ -137,6 +140,9 @@ pub struct ViewerView {
     source: Option<source::SourceMode>,
     /// Image mode (`I`), over whatever mode is kept below it.
     picture: Option<PictureMode>,
+    /// The pictures PageUp, PageDown, Home and End flip through in image
+    /// mode. `None` for a private copy and from the find dialog.
+    album: Option<Album>,
     /// The language popup (`L`), while open.
     language: Option<language::Open>,
     /// The last image read started, so a stale poll stops.
@@ -225,6 +231,7 @@ impl ViewerView {
             markdown: None,
             source: None,
             picture: None,
+            album: None,
             language: None,
             next_picture: 0,
             top: 0,
@@ -374,12 +381,20 @@ impl ViewerView {
         cx.notify();
     }
 
-    /// The moving keys: a zoomed picture, else the rows.
-    fn move_view(&mut self, scroll: Scroll, window: &Window, cx: &mut Context<Self>) {
-        if self.picture.is_some() {
-            self.scroll_picture(scroll, window, cx);
-        } else {
+    /// The moving keys. In image mode Up and Down move a zoomed picture and
+    /// the others flip to another one, zoomed or not (owner, 2026-12-12: a
+    /// key does the same at every zoom).
+    fn move_view(&mut self, scroll: Scroll, window: &mut Window, cx: &mut Context<Self>) {
+        if self.picture.is_none() {
             self.scroll(scroll, cx);
+            return;
+        }
+        match scroll {
+            Scroll::Lines(n) => self.scroll_picture(n > 0.0, window, cx),
+            Scroll::Pages(n) if n > 0.0 => self.flip(Flip::Next, window, cx),
+            Scroll::Pages(_) => self.flip(Flip::Previous, window, cx),
+            Scroll::Start => self.flip(Flip::First, window, cx),
+            Scroll::End => self.flip(Flip::Last, window, cx),
         }
     }
 
@@ -523,7 +538,8 @@ impl ViewerView {
         self.doc.marked_rows(self.top, n, self.layout(), hl)
     }
 
-    /// "file.txt · 1.2 MiB · 37% · wrap · line 120 of 5,000". Source mode's
+    /// "file.txt · 1.2 MiB · 37% · wrap · line 120 of 5,000", or in image
+    /// mode "b.png · 2 / 14 · 1.2 MiB · image · 800x600 · PNG". Source mode's
     /// language is drawn apart, at the right (`language_button`).
     pub(crate) fn status_text(&mut self, cx: &App) -> String {
         let name = self
@@ -536,7 +552,13 @@ impl ViewerView {
             .unwrap_or(100)
             .min(100);
         if let Some(picture) = &self.picture {
-            return format!("{name} · {} · {}", format_size(len), picture.status());
+            let place = self.album.as_ref().and_then(Album::place);
+            let place = place.map_or_else(String::new, |(at, of)| format!(" · {at} / {of}"));
+            return format!(
+                "{name}{place} · {} · {}",
+                format_size(len),
+                picture.status()
+            );
         }
         if let Some(searching) = self.searching_text() {
             return format!("{name} · {} · {searching}", format_size(len));
@@ -611,6 +633,12 @@ impl ViewerView {
     #[cfg(test)]
     fn picture(&self) -> Option<&PictureMode> {
         self.picture.as_ref()
+    }
+
+    /// How many picture reads have been started.
+    #[cfg(test)]
+    fn reads_started(&self) -> u64 {
+        self.next_picture
     }
 
     #[cfg(test)]

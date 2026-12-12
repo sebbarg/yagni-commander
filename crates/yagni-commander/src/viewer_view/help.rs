@@ -18,7 +18,7 @@ pub(super) enum Needs {
     Always,
     /// Rows scrolled sideways (no wrap, or hex), or a zoomed picture.
     Sideways,
-    /// Rows, or a zoomed picture: the moving keys.
+    /// Rows, or a zoomed picture: Up and Down.
     Moves,
     /// The text view (`W`): neither hex nor Markdown.
     Text,
@@ -32,6 +32,8 @@ pub(super) enum Needs {
     NotSource,
     /// Another mode than image (`I`), and the keys that work on text.
     NotImage,
+    /// A picture with others to flip to.
+    Album,
     /// Source mode, shown (`L`).
     Source,
     /// The file itself, not a private copy of an archive entry or a remote
@@ -49,6 +51,8 @@ pub(super) struct Modes {
     pub source: bool,
     /// A picture zoomed away from fit.
     pub zoomed: bool,
+    /// There are other pictures to flip to.
+    pub album: bool,
     pub sideways: bool,
     pub archive: bool,
 }
@@ -65,6 +69,7 @@ impl Needs {
             Needs::NotMarkdown => !m.markdown || m.image,
             Needs::NotSource => !m.source || m.hex || m.markdown || m.image,
             Needs::NotImage => !m.image,
+            Needs::Album => m.image && m.album,
             Needs::Source => m.source && !m.hex && !m.markdown && !m.image,
             Needs::File => !m.archive,
         }
@@ -89,8 +94,8 @@ pub(super) const COLUMNS: [&[(&str, &[Entry])]; 2] = [
             "Move",
             &[
                 entry(&["up", "down"], "One row", Needs::Moves),
-                entry(&["pageup", "pagedown"], "One screen", Needs::Moves),
-                entry(&["home", "end"], "Start, end of file", Needs::Moves),
+                entry(&["pageup", "pagedown"], "One screen", Needs::NotImage),
+                entry(&["home", "end"], "Start, end of file", Needs::NotImage),
                 entry(&["left", "right"], "Scroll sideways", Needs::Sideways),
             ],
         ),
@@ -110,6 +115,17 @@ pub(super) const COLUMNS: [&[(&str, &[Entry])]; 2] = [
         ),
     ],
     &[
+        (
+            "Images",
+            &[
+                entry(
+                    &["pageup", "pagedown"],
+                    "Previous, next image",
+                    Needs::Album,
+                ),
+                entry(&["home", "end"], "First, last image", Needs::Album),
+            ],
+        ),
         (
             "Search",
             &[
@@ -196,6 +212,7 @@ impl ViewerView {
             image: self.picture.is_some(),
             source: self.source.is_some(),
             zoomed: self.picture.as_ref().is_some_and(|p| p.is_zoomed()),
+            album: self.album.as_ref().is_some_and(|a| a.place().is_some()),
             sideways: !self.wraps_rows(),
             archive: self.temp.is_some(),
         }

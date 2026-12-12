@@ -2979,6 +2979,25 @@ mod results_tests {
     }
 
     #[test]
+    fn an_album_of_results_holds_their_real_paths() {
+        let tmp = tree();
+        fs::write(tmp.path().join("src/sub/b.png"), b"").unwrap();
+        fs::write(tmp.path().join("src/a.png"), b"").unwrap();
+        let mut c = Commander::new(tmp.path(), tmp.path(), false).unwrap();
+        c.feed(results(tmp.path(), "*.png"));
+        c.execute(Command::CursorEnd);
+        let album = c.panel(Side::Left).album().unwrap();
+        assert_eq!(album.place(), Some((2, 2)));
+        assert_eq!(
+            [album.path(0).unwrap(), album.path(1).unwrap()],
+            [
+                tmp.path().join("src/a.png"),
+                tmp.path().join("src/sub/b.png")
+            ]
+        );
+    }
+
+    #[test]
     fn feeding_and_leaving_start_fresh() {
         let tmp = tree();
         fs::write(tmp.path().join("a.rs"), b"").unwrap();
@@ -3294,6 +3313,9 @@ mod archive_tests {
         assert!(left.in_archive());
         assert_eq!(left.real_dir(), tmp.path());
         assert_eq!(labels(&c, Side::Left), ["..", "src", "README"]);
+        put_cursor(&mut c, "README");
+        let album = c.panel(Side::Left).album();
+        assert!(album.is_none(), "each would be extracted first");
 
         put_cursor(&mut c, "src");
         c.execute(Command::Activate);
@@ -3737,6 +3759,8 @@ mod remote_tests {
         assert_eq!(labels(&c), ["..", "b", "f"]);
 
         put_cursor(&mut c, "f");
+        let album = c.panel(c.active()).album();
+        assert!(album.is_none(), "each would be fetched first");
         assert_eq!(run(&mut c, Command::Activate), Outcome::RemoteFile);
         assert_eq!(c.panel(c.active()).path(), top.join("a"));
 

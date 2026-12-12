@@ -1112,6 +1112,7 @@ impl FileManager {
                     main,
                     Some(viewing.dir),
                     None,
+                    None,
                     cx,
                 ) {
                     show_error(

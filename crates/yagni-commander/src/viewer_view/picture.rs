@@ -1,6 +1,6 @@
 //! Image mode (`I`, and at open for an image's name): core `read_picture` on
-//! a `std::thread` of its own, reported over a std channel polled every
-//! `OPENER_POLL` (a futures wake-up from another thread panics gpui's test
+//! a `std::thread` of its own, reported over a std channel polled as
+//! `next_poll` says (a futures wake-up from another thread panics gpui's test
 //! scheduler). We decode, not gpui's image loader: that one takes every format
 //! the crate has, sets no limit, and a picture too big for a GPU texture
 //! draws nothing. The mode lies over the others, which stay below it for the
@@ -10,20 +10,42 @@
 //! is fit, drawn by `ObjectFit::ScaleDown`; a scale draws the picture at
 //! that size and moves it by its center, kept inside its edges. An SVG is
 //! drawn again for a zoom that needs more pixels, or far fewer (`redraw`).
+//!
+//! `flip` shows another picture of the panel's (core `Album`) in the same
+//! window, as if it had been opened there: a new source, the modes below
+//! closed. Only one flip reads at a time, so a held key can't pile up
+//! decoded pictures; the read that ends starts the one wanted by then.
 
+use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Duration;
 
 use gpui_kit::{
     App, Context, CursorStyle, ImageSource, MouseButton, MouseDownEvent, ObjectFit, Pixels, Point,
     RenderImage, StyledImage, Window, div, img, prelude::*, px,
 };
-use yagni_commander_core::viewer::{PICTURE_SIDE, Picture, read_picture};
+use yagni_commander_core::viewer::{FileSource, Flip, PICTURE_SIDE, Picture, read_picture};
 
-use super::markdown::Scroll;
-use super::{PADDING, ViewerView, padding, status_height};
+use super::reload::watch_file;
+use super::{PADDING, ViewerView, padding, status_height, window_title};
 use crate::file_manager::commands::{OPENER_POLL, show_error, show_message};
 use crate::zoom::rems_from_px;
+
+/// How often a read is looked for, and for how long: a photo takes 100 to
+/// 500 ms to decode, so waiting longer between looks would show.
+const FAST_POLL: Duration = Duration::from_millis(10);
+const FAST_FOR: Duration = Duration::from_secs(1);
+
+/// The wait before the next look at a read already waited for this long.
+fn next_poll(waited: Duration) -> Duration {
+    if waited < FAST_FOR {
+        FAST_POLL
+    } else {
+        OPENER_POLL
+    }
+}
 
 /// Never decode smaller than this for a display we can't size properly.
 const MIN_SIDE: u32 = 1024;
@@ -42,6 +64,8 @@ struct Shown {
 struct Loading {
     id: u64,
     rx: Receiver<Result<Picture, String>>,
+    /// Flipped on since: its picture is dropped and the one now wanted read.
+    passed: bool,
 }
 
 /// The zoom steps, as the size of one picture pixel in UI points.
@@ -49,8 +73,6 @@ const STEPS: [f32; 11] = [0.1, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.
 
 /// An arrow key's move, as a share of the picture's area.
 const KEY_STEP: f32 = 0.125;
-/// PageUp/PageDown, as a share of the area: a little stays in view.
-const PAGE_STEP: f32 = 0.9;
 
 /// A picture zoomed away from fit.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,12 +97,22 @@ pub(super) struct PictureMode {
     sharp: bool,
     /// An SVG's zoom it was last asked to be drawn for (`None`: fit).
     drawn_for: Option<f32>,
+    /// Reached by a flip: a picture that can't be shown leaves the mode on,
+    /// so flipping goes on from it.
+    flipped: bool,
+    /// `shown` and `zoom` are still those of the picture flipped from.
+    stale: bool,
+    /// The picture can't be shown (only after a flip).
+    failed: bool,
 }
 
 impl PictureMode {
     /// The status line's part after the file's size.
     pub(super) fn status(&self) -> String {
-        match &self.shown {
+        if self.failed {
+            return "image · can't be shown".to_owned();
+        }
+        match self.shown.as_ref().filter(|_| !self.stale) {
             Some(s) => match self.zoom {
                 Some(z) => format!(
                     "image · {}x{} · {} · {}%",
@@ -232,6 +264,72 @@ impl ViewerView {
         cx.notify();
     }
 
+    /// PageUp, PageDown, Home and End in image mode: another picture of the
+    /// panel's. One deleted since is passed over; one that can't be opened
+    /// says so, and is passed over from then on.
+    pub(super) fn flip(&mut self, to: Flip, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(album) = &mut self.album
+            && let Some(ix) = album.target(to)
+            && let Some(path) = album.path(ix).map(Path::to_path_buf)
+        {
+            match FileSource::open(&path) {
+                Ok(source) => {
+                    album.go(ix);
+                    self.flip_to(path, source, window, cx);
+                    return;
+                }
+                Err(e) => {
+                    album.drop_picture(ix);
+                    cx.notify();
+                    if e.kind() != io::ErrorKind::NotFound {
+                        let back = Some(self.focus.clone());
+                        let name = path.file_name().unwrap_or_default().display();
+                        show_error("Cannot view file", format!("{name}: {e}"), back, window, cx);
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Image mode on another file. The old picture stays, at its zoom, until
+    /// the new one is read.
+    fn flip_to(
+        &mut self,
+        path: PathBuf,
+        source: FileSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.set_window_title(&window_title(&path));
+        self._watcher = watch_file(&path, cx);
+        self.path = path;
+        self.take_source(source, cx);
+        // The modes below are the old file's.
+        self.top = 0;
+        self.h_offset = 0;
+        self.markdown = None;
+        self.source = None;
+        let old = self.picture.take().unwrap_or_default();
+        let reading = old.loading.map(|loading| Loading {
+            passed: true,
+            ..loading
+        });
+        let wait = reading.is_some();
+        self.picture = Some(PictureMode {
+            stale: old.shown.is_some(),
+            shown: old.shown,
+            zoom: old.zoom,
+            loading: reading,
+            flipped: true,
+            ..Default::default()
+        });
+        if !wait {
+            self.read_picture(window, cx);
+        }
+        cx.notify();
+    }
+
     /// Reads the open file's picture on a thread, replacing a read under way.
     pub(super) fn read_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let source = match self.doc.source().try_clone() {
@@ -258,12 +356,20 @@ impl ViewerView {
         self.next_picture += 1;
         let id = self.next_picture;
         if let Some(mode) = &mut self.picture {
-            mode.loading = Some(Loading { id, rx });
+            mode.failed = false;
+            mode.loading = Some(Loading {
+                id,
+                rx,
+                passed: false,
+            });
         }
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
+            let mut waited = Duration::ZERO;
             loop {
-                cx.background_executor().timer(OPENER_POLL).await;
+                let wait = next_poll(waited);
+                cx.background_executor().timer(wait).await;
+                waited += wait;
                 let going = this
                     .update_in(cx, |this, window, cx| this.poll_picture(id, window, cx))
                     .unwrap_or(false);
@@ -289,7 +395,12 @@ impl ViewerView {
             // Its thread died: a decoder's panic on a bad file.
             Err(TryRecvError::Disconnected) => Err("The image could not be decoded.".to_owned()),
         };
+        let passed = loading.passed;
         mode.loading = None;
+        if passed {
+            self.read_picture(window, cx);
+            return false;
+        }
         match result {
             Ok(picture) => {
                 let image = Arc::new(RenderImage::new([picture.frame]));
@@ -308,10 +419,27 @@ impl ViewerView {
                 if let Some(old) = mode.shown.replace(new) {
                     cx.drop_image(old.image, Some(window));
                 }
+                if std::mem::take(&mut mode.stale) {
+                    mode.zoom = None;
+                    mode.drag = None;
+                }
                 cx.notify();
             }
             Err(message) => {
-                self.leave_picture(window, cx);
+                if mode.flipped {
+                    let old = mode.shown.take();
+                    *mode = PictureMode {
+                        flipped: true,
+                        failed: true,
+                        ..Default::default()
+                    };
+                    if let Some(old) = old {
+                        cx.drop_image(old.image, Some(window));
+                    }
+                    cx.notify();
+                } else {
+                    self.leave_picture(window, cx);
+                }
                 let back = Some(self.focus.clone());
                 show_message("Image", message, "OK", back, window, cx);
             }
@@ -329,7 +457,7 @@ impl ViewerView {
         cx: &mut Context<Self>,
     ) {
         let area = area(window, cx);
-        let Some(mode) = self.picture.as_mut() else {
+        let Some(mode) = self.picture.as_mut().filter(|mode| !mode.stale) else {
             return;
         };
         let Some(shown) = &mode.shown else {
@@ -349,10 +477,11 @@ impl ViewerView {
 
     /// Ctrl-0 in image mode: back to fit.
     pub(super) fn fit_picture(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(mode) = self.picture.as_mut() {
-            mode.zoom = None;
-            mode.drag = None;
-        }
+        let Some(mode) = self.picture.as_mut().filter(|mode| !mode.stale) else {
+            return;
+        };
+        mode.zoom = None;
+        mode.drag = None;
         self.sharpen(None, window, cx);
         cx.notify();
     }
@@ -430,21 +559,10 @@ impl ViewerView {
         cx.notify();
     }
 
-    /// Up, Down, PageUp, PageDown, Home and End on a zoomed picture.
-    pub(super) fn scroll_picture(
-        &mut self,
-        scroll: Scroll,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Up/Down on a zoomed picture.
+    pub(super) fn scroll_picture(&mut self, down: bool, window: &Window, cx: &mut Context<Self>) {
         let (_, h) = area(window, cx);
-        let by = match scroll {
-            Scroll::Lines(n) => n.signum() * h * KEY_STEP,
-            Scroll::Pages(n) => n.signum() * h * PAGE_STEP,
-            // Clamped to the edge.
-            Scroll::Start => -1e9,
-            Scroll::End => 1e9,
-        };
+        let by = if down { h * KEY_STEP } else { -h * KEY_STEP };
         self.pan_picture((0.0, by), window, cx);
     }
 
@@ -587,6 +705,18 @@ mod tests {
         assert_eq!(side_limit(Some(7680.0)), PICTURE_SIDE, "the texture limit");
         assert_eq!(side_limit(Some(640.0)), MIN_SIDE);
         assert_eq!(side_limit(None), PICTURE_SIDE);
+    }
+
+    #[test]
+    fn a_read_is_polled_often_for_a_second() {
+        let ms = Duration::from_millis;
+        assert_eq!(next_poll(ms(0)), ms(10));
+        assert_eq!(next_poll(ms(990)), ms(10));
+        assert_eq!(
+            next_poll(ms(1000)),
+            OPENER_POLL,
+            "a slow disk or a huge file"
+        );
     }
 
     #[test]

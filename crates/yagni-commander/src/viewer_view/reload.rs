@@ -61,6 +61,7 @@ pub(super) fn watch_file(path: &Path, cx: &mut Context<ViewerView>) -> Option<Pa
     let dir = real.parent()?.to_path_buf();
     let (seen, mut received) = futures::channel::mpsc::unbounded();
     let path = path.to_path_buf();
+    let watched = path.clone();
     // `Started` counts too: the file may have changed before the watch began.
     let mut watcher = PanelWatcher::spawn(move |_| {
         let _ = seen.unbounded_send(FileStamp::of(&path));
@@ -69,7 +70,7 @@ pub(super) fn watch_file(path: &Path, cx: &mut Context<ViewerView>) -> Option<Pa
     cx.spawn(async move |this, cx| {
         while let Some(stamp) = received.next().await {
             if this
-                .update(cx, |this, cx| this.file_seen(stamp, cx))
+                .update(cx, |this, cx| this.file_seen(&watched, stamp, cx))
                 .is_err()
             {
                 break;
@@ -82,13 +83,39 @@ pub(super) fn watch_file(path: &Path, cx: &mut Context<ViewerView>) -> Option<Pa
 
 impl ViewerView {
     /// The file on disk is at `seen` now. A file that is gone has nothing
-    /// to reload, so it lights nothing.
-    pub(super) fn file_seen(&mut self, seen: Option<FileStamp>, cx: &mut Context<Self>) {
+    /// to reload, so it lights nothing; nor does a late report on the
+    /// picture shown before this one.
+    pub(super) fn file_seen(
+        &mut self,
+        path: &Path,
+        seen: Option<FileStamp>,
+        cx: &mut Context<Self>,
+    ) {
+        if path != self.path {
+            return;
+        }
         let changed = seen.is_some_and(|seen| seen != self.stamp);
         if changed != self.changed {
             self.changed = changed;
             cx.notify();
         }
+    }
+
+    /// Shows `source` from here on: what was known of the one before it goes,
+    /// but the search text. The place (`top`) and the modes are the
+    /// caller's.
+    pub(super) fn take_source(&mut self, source: FileSource, cx: &mut Context<Self>) {
+        self.cancel_count.store(true, Ordering::Relaxed);
+        self.cancel_count = start_count(&source, cx);
+        self.stamp = source.stamp();
+        self.changed = false;
+        self.doc = Document::new(source);
+        self.lines = None;
+        self.top_line = None;
+        self.selection = None;
+        self.selecting = false;
+        self.search.running = None;
+        self.search.current = None;
     }
 
     /// Ctrl-R or the button: reads the file again, keeping the mode and the
@@ -107,17 +134,7 @@ impl ViewerView {
                 return;
             }
         };
-        self.cancel_count.store(true, Ordering::Relaxed);
-        self.cancel_count = start_count(&source, cx);
-        self.stamp = source.stamp();
-        self.changed = false;
-        self.doc = Document::new(source);
-        self.lines = None;
-        self.top_line = None;
-        self.selection = None;
-        self.selecting = false;
-        self.search.running = None;
-        self.search.current = None;
+        self.take_source(source, cx);
         let layout = self.layout();
         let top = self.doc.row_start_at(self.top.min(self.doc.len()), layout);
         self.top = top.min(self.doc.last_top(self.screen_rows, layout));

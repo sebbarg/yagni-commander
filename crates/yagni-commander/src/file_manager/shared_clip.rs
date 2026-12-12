@@ -440,6 +440,7 @@ impl FileManager {
                         window.window_bounds(),
                         Some(temp),
                         None,
+                        None,
                         cx,
                     )
                 });

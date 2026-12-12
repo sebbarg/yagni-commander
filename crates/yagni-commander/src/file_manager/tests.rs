@@ -1680,6 +1680,35 @@ fn f3_opens_a_viewer_window_per_file(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn a_viewer_flips_through_the_panels_pictures(cx: &mut TestAppContext) {
+    let (tmp, commander, cx) = open(cx);
+    let picture = image::RgbaImage::new(3, 2);
+    for name in ["g.png", "h.png", "i.png"] {
+        picture.save(tmp.path().join(name)).unwrap();
+    }
+    std::fs::write(tmp.path().join("ha.txt"), b"between").unwrap();
+    cx.simulate_keystrokes("ctrl-r end f3"); // "i.png"
+    cx.run_until_parked();
+    let window = cx
+        .windows()
+        .into_iter()
+        .find(|w| crate::viewer_view::tests::viewer_in(*w, cx).is_some())
+        .unwrap();
+    let viewer = crate::viewer_view::tests::viewer_in(window, cx).unwrap();
+    let cursor_before = cursor(&commander, Side::Left, cx);
+    let mut vcx = VisualTestContext::from_window(window, cx);
+    let mut path_after = |key: &str| {
+        vcx.simulate_keystrokes(key);
+        vcx.run_until_parked();
+        viewer.read_with(&vcx, |v, _| v.path().to_path_buf())
+    };
+    assert_eq!(path_after("pageup"), tmp.path().join("h.png"));
+    assert_eq!(path_after("home"), tmp.path().join("g.png"));
+    assert_eq!(path_after("end"), tmp.path().join("i.png"));
+    assert_eq!(cursor(&commander, Side::Left, cx), cursor_before);
+}
+
+#[gpui_kit::test]
 fn f3_on_a_directory_or_parent_does_nothing(cx: &mut TestAppContext) {
     let (_tmp, _commander, cx) = open(cx);
     cx.simulate_keystrokes("f3 down f3"); // ".." then "a"

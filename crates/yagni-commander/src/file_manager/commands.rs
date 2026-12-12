@@ -630,8 +630,9 @@ impl FileManager {
         let path = panel.cursor_path();
         // A results panel's text search: the viewer opens at its match.
         let text = panel.results().and_then(|r| r.text.clone());
+        let album = panel.album();
         let main = window.window_bounds();
-        if let Err(e) = crate::viewer_view::open(path.clone(), &path, main, None, text, cx) {
+        if let Err(e) = crate::viewer_view::open(path.clone(), &path, main, None, text, album, cx) {
             show_error(
                 "Cannot view file",
                 e.to_string(),

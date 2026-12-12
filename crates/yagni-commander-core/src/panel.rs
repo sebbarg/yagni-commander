@@ -15,6 +15,7 @@ use crate::listing::{ArchiveRead, Listing};
 use crate::select::SelectMask;
 use crate::sort::{Sort, SortKey, sort_entries};
 use crate::space::free_space;
+use crate::viewer::{Album, is_picture_name};
 
 /// One side of the commander: a directory listing with a cursor.
 ///
@@ -860,6 +861,30 @@ impl Panel {
         }
     }
 
+    /// What F3 on the file under the cursor can flip through: the pictures
+    /// shown, by name, in the list's order, and that file itself whatever its
+    /// name. `None` in an archive or on a host, where each one would have to
+    /// be copied out first.
+    pub fn album(&self) -> Option<Album> {
+        if self.in_archive() || self.is_remote() {
+            return None;
+        }
+        let mut at = None;
+        let mut paths = Vec::new();
+        for (ix, entry) in self.entries.iter().enumerate() {
+            if entry.kind != EntryKind::File {
+                continue;
+            }
+            if ix == self.cursor {
+                at = Some(paths.len());
+            } else if !is_picture_name(Path::new(&entry.name)) {
+                continue;
+            }
+            paths.push(self.path.join(&entry.name));
+        }
+        Album::new(paths, at?)
+    }
+
     /// The entry under the cursor.
     pub fn cursor_entry(&self) -> Option<&Entry> {
         self.entries.get(self.cursor)
@@ -1327,6 +1352,42 @@ mod tests {
         assert_eq!(panel.cursor_path(), tmp.path());
         select(&mut panel, "file.txt");
         assert_eq!(panel.cursor_path(), tmp.path().join("file.txt"));
+    }
+
+    #[test]
+    fn the_album_is_the_pictures_shown_in_the_panels_order() {
+        let tmp = tempfile::tempdir().unwrap();
+        for name in ["b.png", "a.JPG", "notes.txt", "c.svg", ".hidden.png", "raw"] {
+            fs::write(tmp.path().join(name), b"x").unwrap();
+        }
+        fs::create_dir(tmp.path().join("folder.png")).unwrap();
+        let names = |panel: &Panel| {
+            let album = panel.album().unwrap();
+            let names: Vec<_> = (0..)
+                .map_while(|ix| album.path(ix))
+                .map(|p| p.strip_prefix(tmp.path()).unwrap().display().to_string())
+                .collect();
+            (names.join(" "), album.place())
+        };
+        let mut panel = Panel::open(tmp.path(), false).unwrap();
+        select(&mut panel, "b.png");
+        assert_eq!(names(&panel), ("a.JPG b.png c.svg".into(), Some((2, 3))));
+        panel.sort_by(SortKey::Name);
+        assert_eq!(names(&panel), ("c.svg b.png a.JPG".into(), Some((2, 3))));
+        // `I` shows a picture whatever its name, so the file itself counts.
+        select(&mut panel, "raw");
+        assert_eq!(
+            names(&panel),
+            ("raw c.svg b.png a.JPG".into(), Some((1, 4)))
+        );
+        let mut panel = Panel::open(tmp.path(), true).unwrap();
+        select(&mut panel, "a.JPG");
+        assert_eq!(
+            names(&panel),
+            (".hidden.png a.JPG b.png c.svg".into(), Some((2, 4)))
+        );
+        select(&mut panel, "folder.png");
+        assert!(panel.album().is_none(), "a folder is no picture");
     }
 
     #[test]
