@@ -14,6 +14,7 @@ use crate::history::History;
 use crate::listing::{ArchiveRead, Listing};
 use crate::select::SelectMask;
 use crate::sort::{Sort, SortKey, sort_entries};
+use crate::space::free_space;
 
 /// One side of the commander: a directory listing with a cursor.
 ///
@@ -58,6 +59,8 @@ pub struct Panel {
     results: Option<Arc<Results>>,
     /// The folder's modification time when its listing was read.
     modified: Option<SystemTime>,
+    /// The free bytes on the folder's filesystem when it was last asked.
+    free_space: Option<u64>,
     /// A read that failed while this tab was in the background: shown when
     /// it comes to the front.
     pub(crate) error: Option<String>,
@@ -212,6 +215,7 @@ impl Panel {
             archive: None,
             results: None,
             modified: None,
+            free_space: None,
             error: None,
             history: History::default(),
             dir_sizes: HashMap::new(),
@@ -239,6 +243,7 @@ impl Panel {
             archive: self.archive.clone(),
             results: self.results.clone(),
             modified: self.modified,
+            free_space: self.free_space,
             error: None,
             history: self.history.clone(),
             dir_sizes: self.dir_sizes.clone(),
@@ -250,6 +255,7 @@ impl Panel {
         let path = std::path::absolute(path)?;
         let entries = read_entries(&path, &AtomicUsize::new(0))?;
         let mut panel = Self::empty(path.clone(), show_hidden);
+        let free_space = free_space(&path);
         panel.apply(
             Listing {
                 path,
@@ -257,6 +263,7 @@ impl Panel {
                 archive: None,
                 results: None,
                 modified: None,
+                free_space,
             },
             None,
         );
@@ -305,6 +312,23 @@ impl Panel {
     /// folders only).
     pub fn modified(&self) -> Option<SystemTime> {
         self.modified
+    }
+
+    /// The free bytes on the folder's filesystem, for the footer. `None` inside
+    /// an archive, on search results and on a remote folder.
+    pub fn free_space(&self) -> Option<u64> {
+        self.free_space
+    }
+
+    /// The folder whose free space the footer shows: a plain local one.
+    pub fn space_dir(&self) -> Option<&Path> {
+        let plain = self.loaded && !self.in_archive() && !self.in_results() && !self.is_remote();
+        plain.then_some(&*self.path)
+    }
+
+    /// Whether `free` is news.
+    pub(crate) fn set_free_space(&mut self, free: Option<u64>) -> bool {
+        std::mem::replace(&mut self.free_space, free) != free
     }
 
     /// Whether a listing has arrived yet (false only at startup).
@@ -479,6 +503,7 @@ impl Panel {
             archive,
             results,
             modified,
+            free_space,
         } = listing;
         // The search decided what to show: nothing is hidden there.
         let (mut entries, mut hidden) =
@@ -529,6 +554,7 @@ impl Panel {
         self.hidden = hidden;
         self.cursor = cursor;
         self.modified = modified;
+        self.free_space = free_space;
         self.loaded = true;
     }
 
@@ -1478,6 +1504,7 @@ mod tests {
                 archive: None,
                 results: None,
                 modified: None,
+                free_space: None,
             },
             Some(OsStr::new("beta")),
         );
@@ -1509,6 +1536,7 @@ mod tests {
                 archive: None,
                 results: None,
                 modified: None,
+                free_space: None,
             },
             None,
         );

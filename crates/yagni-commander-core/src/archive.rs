@@ -253,6 +253,7 @@ pub(crate) fn listing(index: Arc<ArchiveIndex>, target: &Path) -> Listing {
         archive: Some(index),
         results: None,
         modified: None,
+        free_space: None,
     }
 }
 

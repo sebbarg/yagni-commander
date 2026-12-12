@@ -12313,3 +12313,114 @@ mod shared_clipboard {
         );
     }
 }
+
+mod free_space {
+    use super::*;
+
+    /// No real disk has this.
+    const SPACE: u64 = 1;
+
+    fn space(commander: &Entity<Commander>, side: Side, cx: &VisualTestContext) -> Option<u64> {
+        commander.read_with(cx, |c, _| c.panel(side).free_space())
+    }
+
+    /// Shows `SPACE` in every panel on `dir`.
+    fn fake(commander: &Entity<Commander>, dir: &std::path::Path, cx: &mut VisualTestContext) {
+        commander.update(cx, |c, cx| {
+            assert!(c.set_free_space(dir, Some(SPACE)));
+            cx.notify();
+        });
+        assert_eq!(space(commander, Side::Left, cx), Some(SPACE));
+    }
+
+    #[gpui_kit::test]
+    fn both_footers_show_it_at_the_right(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        for side in ["left", "right"] {
+            let space = bounds(cx, format!("space-{side}")).expect(side);
+            let list = bounds(cx, format!("list-{side}")).unwrap();
+            assert!(space.top() >= list.bottom(), "in the footer");
+            assert_eq!(space.right(), list.right() - gpui_kit::px(10.0));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn not_inside_an_archive(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = archive_browsing::inside_zip(cx);
+        assert!(bounds(cx, "space-left".into()).is_none());
+        assert!(bounds(cx, "space-right".into()).is_some());
+        cx.simulate_keystrokes("backspace");
+        assert!(bounds(cx, "space-left".into()).is_some(), "left it");
+    }
+
+    #[gpui_kit::test]
+    fn not_on_a_remote_folder(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = remote_folders::on_remote(cx);
+        assert!(bounds(cx, "space-left".into()).is_none());
+        // Nor after a focus, which asks for the right side only.
+        activate(cx);
+        assert!(bounds(cx, "space-left".into()).is_none());
+        assert!(bounds(cx, "space-right".into()).is_some());
+    }
+
+    #[gpui_kit::test]
+    fn a_reload_and_a_file_operation_bring_it_up_to_date(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        use_fake_trash(cx);
+        fake(&commander, tmp.path(), cx);
+        cx.simulate_keystrokes("ctrl-r");
+        assert_ne!(space(&commander, Side::Left, cx), Some(SPACE));
+        fake(&commander, tmp.path(), cx);
+        cx.simulate_keystrokes("end f8 enter");
+        wait_until(cx, |cx| !job_running(cx));
+        for side in [Side::Left, Side::Right] {
+            assert!(space(&commander, side, cx).is_some_and(|s| s != SPACE));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn activating_the_window_asks_again(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        fake(&commander, tmp.path(), cx);
+        activate(cx);
+        assert!(space(&commander, Side::Left, cx).is_some_and(|s| s != SPACE));
+    }
+
+    /// As in the app: on a thread, without reading the folder again.
+    #[gpui_kit::test]
+    fn the_thread_started_on_activation_reports_back(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        file_manager(cx).update(cx, |this, _| this.load = Some(loads::spawn_load));
+        std::fs::write(tmp.path().join("new"), b"").unwrap();
+        fake(&commander, tmp.path(), cx);
+        activate(cx);
+        wait_until(cx, |cx| {
+            space(&commander, Side::Left, cx).is_some_and(|s| s != SPACE)
+        });
+        let names = labels(&commander, Side::Left, cx);
+        assert!(!names.contains(&"new".to_owned()), "{names:?}");
+        file_manager(cx).read_with(cx, |this, _| assert!(!this.space.is_polling()));
+    }
+
+    /// A lookup hanging on a dead mount gets no second thread, and holds up
+    /// no other folder's.
+    #[gpui_kit::test]
+    fn a_hanging_lookup_is_not_started_again(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        cx.simulate_keystrokes("tab down enter");
+        let a = tmp.path().join("a");
+        assert_eq!(path(&commander, Side::Right, cx), a);
+        fake(&commander, tmp.path(), cx);
+        commander.update(cx, |c, _| assert!(c.set_free_space(&a, Some(SPACE))));
+        let hold = file_manager(cx).update(cx, |this, _| {
+            this.load = Some(loads::spawn_load);
+            this.space.hold(tmp.path().to_path_buf())
+        });
+        activate(cx);
+        wait_until(cx, |cx| space(&commander, Side::Right, cx) != Some(SPACE));
+        assert_eq!(space(&commander, Side::Left, cx), Some(SPACE), "hanging");
+        let answer = 3;
+        hold.send(Some(answer)).unwrap();
+        wait_until(cx, |cx| space(&commander, Side::Left, cx) == Some(answer));
+    }
+}

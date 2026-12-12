@@ -101,6 +101,7 @@ impl Results {
             archive: None,
             results: Some(self.clone()),
             modified: None,
+            free_space: None,
         }
     }
 

@@ -29,6 +29,7 @@ mod select;
 pub(crate) mod self_update;
 mod shared_clip;
 mod sizes;
+mod space;
 mod watch;
 
 use crate::actions::{
@@ -151,6 +152,8 @@ pub struct FileManager {
     watched: [Option<PathBuf>; 2],
     /// The Git branch in the path headers.
     git: git::Heads,
+    /// Free space being asked for after the window got focus.
+    space: space::SpaceLookups,
     /// Where the watchers report changes; tests report through it by hand.
     #[cfg(test)]
     changes: futures::channel::mpsc::UnboundedSender<yagni_commander_core::watch::Report>,
@@ -296,6 +299,7 @@ impl FileManager {
                 // A commit in a terminal changes no file the watcher sees.
                 if window.is_window_active() {
                     this.refresh_git(None, cx);
+                    this.refresh_space(cx);
                     // Something copied in another app forgets our files.
                     this.check_clipboard(cx);
                 } else {
@@ -378,6 +382,7 @@ impl FileManager {
             watchers: (!cfg!(test)).then(|| watch::spawn_watchers(&changes)),
             watched: [None, None],
             git: git::Heads::new(!cfg!(test)),
+            space: Default::default(),
             #[cfg(test)]
             changes,
             config_watcher: None,

@@ -78,6 +78,7 @@ The newest Mesa has the opposite problem for now: built with LLVM 22 (Fedora 44,
 - Help > Check for updates (on macOS in the app menu) asks GitHub when you choose it and offers to install a newer release and restart. With the Settings switch "Check for updates" on (the default), it also asks at startup and every hour, and a button in the status bar makes the same offer.
 - Panels follow changes made by other programs.
 - The Git branch in the path header (`main ↑2 ↓1 •`: commits ahead and behind, a dot when something changed), filled in after the listing so it never slows a folder down.
+- The free space on each panel's disk, at the right of its footer.
 - Hidden files on Ctrl-., folders and window position remembered between runs.
 - Six themes (Tokyo Night, Gruvbox Dark, Everforest Dark, Dracula, Catppuccin Latte, Classic), switched live in the settings dialog (Ctrl-,), and a plain TOML config file; an optional log of every file operation.
 

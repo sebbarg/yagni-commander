@@ -32,6 +32,7 @@ pub mod sftp;
 pub mod shared_clip;
 pub mod shell_path;
 mod sort;
+mod space;
 pub mod ssh_config;
 pub mod storage;
 mod tabs;
@@ -51,4 +52,5 @@ pub use format::{format_count, format_modified, format_permissions, format_size}
 pub use listing::{ArchiveRead, Listing, LoadRequest, dir_modified, read_listing};
 pub use panel::{Loading, Panel, PanelId, Summary};
 pub use sort::{Sort, SortKey};
+pub use space::free_space;
 pub use tabs::{Tabs, label};

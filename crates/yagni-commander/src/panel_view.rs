@@ -41,6 +41,14 @@ const COLUMN_HEADER_HEIGHT: f32 = 26.0;
 /// mounts dropdown opens.
 pub(crate) const BELOW_HEADER: f32 = TAB_HEIGHT + HEADER_HEIGHT;
 const FOOTER_HEIGHT: f32 = 24.0;
+const FOOTER_TEXT: f32 = 12.0;
+/// Space between the footer's parts.
+const FOOTER_GAP: f32 = 10.0;
+/// The least space between the totals and the free space, so they don't
+/// read as one line.
+const SPACE_GAP: f32 = 20.0;
+/// The quick search box's horizontal padding.
+const SEARCH_PADDING: f32 = 6.0;
 /// Space between a row's edge and its first and last cell.
 const ROW_PADDING: f32 = 10.0;
 
@@ -251,6 +259,46 @@ impl PanelView {
             text_width(window, cx, owner, CELL_TEXT, Default::default())
         });
         (visible_columns(commander, width, ui, &widths), widths)
+    }
+
+    /// The free space at the right of the footer, if it leaves `totals` and
+    /// the quick search box whole.
+    fn space_part(
+        &self,
+        free: Option<u64>,
+        totals: &str,
+        search: Option<&str>,
+        window: &Window,
+        cx: &App,
+    ) -> Option<Div> {
+        let ui = Zoom::get(cx).ui;
+        let width_of = |text: &str| {
+            text_width(
+                window,
+                cx,
+                text,
+                scaled(FOOTER_TEXT, ui),
+                Default::default(),
+            )
+        };
+        let viewport = f32::from(window.viewport_size().width);
+        // Inside the 1 px border and the footer's padding.
+        let footer =
+            panel_width(self.side, viewport, self.split, ui) - 2.0 - 2.0 * scaled(ROW_PADDING, ui);
+        let box_width = search.map_or(0.0, |prefix| {
+            // With its 1 px border and the gap after it.
+            width_of(prefix) + 2.0 + scaled(2.0 * SEARCH_PADDING + FOOTER_GAP, ui)
+        });
+        let room = footer - box_width - width_of(totals) - scaled(SPACE_GAP, ui);
+        let text = format!("{} free", format_size(free?));
+        (width_of(&text) <= room).then(|| {
+            div()
+                .debug_selector(|| format!("space-{}", side_name(self.side)))
+                .ml_auto()
+                .flex_none()
+                .whitespace_nowrap()
+                .child(text)
+        })
     }
 
     fn render_rows(
@@ -592,14 +640,17 @@ impl Render for PanelView {
             .children(self.git_part(commander.shows_icons(), is_active, colors));
 
         // The quick search box sits in the active panel's footer while open.
-        let search = commander.search().filter(|_| is_active).map(|prefix| {
+        let prefix = commander.search().filter(|_| is_active);
+        let totals = footer_text(&panel.summary());
+        let space = self.space_part(panel.free_space(), &totals, prefix, window, cx);
+        let search = prefix.map(|prefix| {
             div()
                 .debug_selector(|| format!("search-{}", side_name(self.side)))
                 .flex_none()
                 .max_w(relative(0.6))
                 .overflow_hidden()
                 .whitespace_nowrap()
-                .px(rems_from_px(6.0))
+                .px(rems_from_px(SEARCH_PADDING))
                 .rounded(rems_from_px(3.0))
                 .border_1()
                 .border_color(colors.accent)
@@ -610,21 +661,22 @@ impl Render for PanelView {
         let footer = div()
             .h(rems_from_px(FOOTER_HEIGHT))
             .flex_none()
-            .px(rems_from_px(10.0))
+            .px(rems_from_px(ROW_PADDING))
             .flex()
             .items_center()
-            .gap(rems_from_px(10.0))
+            .gap(rems_from_px(FOOTER_GAP))
             .bg(colors.header_bg)
             .text_color(colors.text_secondary)
-            .text_size(rems_from_px(12.0))
+            .text_size(rems_from_px(FOOTER_TEXT))
             .children(search)
             .child(
                 div()
                     .min_w_0()
                     .overflow_hidden()
                     .whitespace_nowrap()
-                    .child(footer_text(&panel.summary())),
-            );
+                    .child(totals),
+            )
+            .children(space);
 
         // The same quiet border on both sides: the active one shows by its
         // path header, its front tab and its cursor bar.

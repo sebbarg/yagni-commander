@@ -829,6 +829,18 @@ impl Commander {
         self.panel_at_mut(at).set_dir_size(name, bytes)
     }
 
+    /// The free bytes on the filesystem of `dir`, asked again without reading
+    /// the folder: shown by every tab on it. Returns whether any changed.
+    pub fn set_free_space(&mut self, dir: &Path, free: Option<u64>) -> bool {
+        let mut changed = false;
+        for panel in self.all_panels_mut() {
+            if panel.space_dir() == Some(dir) {
+                changed |= panel.set_free_space(free);
+            }
+        }
+        changed
+    }
+
     /// The home folder (hotlist `~` paths, startup fallback).
     pub fn home(&self) -> &Path {
         &self.home
@@ -2800,6 +2812,55 @@ mod tests {
         assert_eq!(c.panel(Side::Left).path(), tmp.path().join("a"));
     }
 
+    /// No real disk has this.
+    const SPACE: u64 = 1;
+
+    #[test]
+    fn every_read_brings_the_space_and_a_tab_copy_keeps_it() {
+        let (_tmp, mut c) = commander();
+        assert!(c.panel(Side::Left).free_space().is_some());
+        let dir = c.panel(Side::Left).path().to_path_buf();
+        c.set_free_space(&dir, Some(SPACE));
+        c.execute(Command::NewTab);
+        assert_eq!(c.panel(Side::Left).free_space(), Some(SPACE));
+        run(&mut c, Command::Reload);
+        assert!(c.panel(Side::Left).free_space().is_some_and(|s| s != SPACE));
+    }
+
+    #[test]
+    fn set_free_space_reaches_every_tab_on_the_folder_and_tells_news() {
+        let tmp = tree();
+        let mut c = Commander::new(tmp.path().join("a"), tmp.path(), false).unwrap();
+        c.execute(Command::NewTab);
+        let a = tmp.path().join("a");
+        let right = c.panel(Side::Right).free_space();
+        assert!(c.set_free_space(&a, Some(SPACE)));
+        assert!(
+            c.tabs(Side::Left)
+                .iter()
+                .all(|p| p.free_space() == Some(SPACE)),
+            "the background tab too"
+        );
+        assert_eq!(c.panel(Side::Right).free_space(), right, "another folder");
+        assert!(!c.set_free_space(&a, Some(SPACE)), "nothing new");
+        assert!(
+            !c.set_free_space(&tmp.path().join("gone"), None),
+            "shown nowhere"
+        );
+    }
+
+    #[test]
+    fn a_panel_not_read_yet_has_no_space() {
+        let tmp = tree();
+        let (a, home) = (tmp.path().join("a"), tmp.path().to_path_buf());
+        let mut c = Commander::start(a.clone(), a.clone(), false, home);
+        assert_eq!(c.panel(Side::Left).space_dir(), None);
+        assert!(!c.set_free_space(&a, Some(SPACE)));
+        c.run_loads_now();
+        assert_eq!(c.panel(Side::Left).space_dir(), Some(&*a));
+        assert!(c.panel(Side::Left).free_space().is_some());
+    }
+
     #[test]
     fn home_is_the_one_given_at_start() {
         let c = Commander::start("/".into(), "/".into(), false, "/home/me".into());
@@ -2869,6 +2930,8 @@ mod results_tests {
         let tabs = c.tabs(Side::Right);
         assert_eq!((tabs.count(), tabs.index()), (2, 1));
         assert!(c.panel(Side::Right).in_results());
+        assert_eq!(c.panel(Side::Right).free_space(), None);
+        assert_eq!(c.panel(Side::Right).space_dir(), None);
         assert_eq!(c.panel(Side::Right).sort(), tabs.get(0).unwrap().sort());
         assert!(
             !tabs.get(0).unwrap().in_results(),
@@ -3209,6 +3272,16 @@ mod archive_tests {
         put_cursor(&mut c, "pkg.zip");
         run(&mut c, Command::Activate);
         (tmp, zip, c)
+    }
+
+    #[test]
+    fn an_archive_shows_no_space_and_leaving_it_does_again() {
+        let (_tmp, _zip, mut c) = inside();
+        assert_eq!(c.panel(Side::Left).free_space(), None);
+        assert_eq!(c.panel(Side::Left).space_dir(), None);
+        assert!(c.panel(Side::Right).free_space().is_some());
+        run(&mut c, Command::GoUp);
+        assert!(c.panel(Side::Left).free_space().is_some());
     }
 
     #[test]
@@ -3691,6 +3764,8 @@ mod remote_tests {
         c.run_loads_now();
         assert_eq!(tab_paths(&c), [tmp.path().to_path_buf(), top.clone()]);
         assert_eq!(c.tabs(c.active()).index(), 1, "the new tab in front");
+        assert_eq!(c.panel(c.active()).free_space(), None, "a remote folder");
+        assert_eq!(c.panel(c.active()).space_dir(), None);
         // Back to the local tab; connecting again finds the host's tab.
         c.execute(Command::PrevTab);
         c.run_loads_now();

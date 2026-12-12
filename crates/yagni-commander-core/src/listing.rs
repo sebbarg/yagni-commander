@@ -12,6 +12,7 @@ use std::time::SystemTime;
 use crate::archive::{ArchiveIndex, Stamp};
 use crate::entry::{Entry, read_entries};
 use crate::find::Results;
+use crate::space::free_space;
 
 /// A directory read the UI must run.
 #[derive(Debug, Clone)]
@@ -76,6 +77,8 @@ pub struct Listing {
     /// The folder's modification time, read just before its entries (a
     /// plain folder only). See [`crate::Commander::watch_started`].
     pub modified: Option<SystemTime>,
+    /// The free bytes on the folder's filesystem (a plain folder only).
+    pub free_space: Option<u64>,
 }
 
 /// Reads the requested directory, or with a fallback, the first readable
@@ -101,6 +104,7 @@ pub fn read_listing(request: &LoadRequest) -> io::Result<Listing> {
             archive: None,
             results: None,
             modified,
+            free_space: free_space(path),
         })
     };
     if request.up_if_missing {
@@ -182,6 +186,7 @@ fn read_remote(request: &LoadRequest) -> io::Result<Listing> {
                 archive: None,
                 results: None,
                 modified: dir_modified(home),
+                free_space: free_space(home),
             })
         }
         (_, result) => result,

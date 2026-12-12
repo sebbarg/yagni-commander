@@ -1022,6 +1022,13 @@ eval "$(xdotool getwindowgeometry --shell "$window" | grep -E '^(WIDTH|HEIGHT)='
 xdotool windowsize "$window" 760 500
 sleep 0.5
 shot 07n-narrow-columns
+echo "a narrower one drops the footer's free space beside the quick search"
+xdotool windowsize "$window" 620 500
+sleep 0.5
+shot 07n1-narrow-space
+typed no
+shot 07n2-narrow-space-search
+keys Escape
 xdotool windowsize "$window" "$WIDTH" "$HEIGHT"
 sleep 0.5
 

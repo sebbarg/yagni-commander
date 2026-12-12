@@ -605,6 +605,7 @@ pub(crate) fn read_listing(
         archive: None,
         results: None,
         modified: None,
+        free_space: None,
     })
 }
 
