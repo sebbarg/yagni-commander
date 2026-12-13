@@ -94,9 +94,27 @@ command = "sqlitebrowser {active_path}"
 
 Nothing is added to a command by itself, so use a parameter to pass the file. The parameters are `{active_path}`, `{active_name}`, `{active_stem}`, `{active_ext}` and `{active_dir}`, and the same with `inactive_` for the other panel, or `left_` and `right_` for that side whichever is active, as in `meld {left_path} {right_path}` (the Help button in Configure lists them). The command runs without a shell. On a Mac, use for example `open -a "DB Browser for SQLite" {active_path}`.
 
-A program that runs in a terminal, such as lazygit, needs a terminal to run in: start one with the program, for example `wezterm start --cwd {active_path} lazygit` or `kitty --directory {active_path} lazygit`. When a command needs a shell (`&&`, pipes), pass the path as an argument rather than writing it into the script, so a file name can't run code: `sh -c 'cd "$1" && lazygit' sh {active_path}`.
+### Programs that need a terminal
 
-Enter on an executable script (one that starts with `#!`) runs it without a terminal, so what it prints isn't shown. To see the output, add a command that runs the entry in a terminal that stays open:
+A program that runs in a terminal, such as lazygit, needs a terminal to run in: start one with the program. With WezTerm:
+
+```toml
+[[commands]]
+name = "&Lazygit"
+command = "wezterm start --cwd {active_path} lazygit"
+```
+
+With kitty:
+
+```toml
+[[commands]]
+name = "&Lazygit"
+command = "kitty --directory {active_path} lazygit"
+```
+
+### Seeing a script's output
+
+Enter on an executable script (one that starts with `#!`) runs it without a terminal, so what it prints isn't shown. To see the output, add a command that runs the entry in a terminal that stays open. With Konsole:
 
 ```toml
 [[commands]]
@@ -104,7 +122,39 @@ name = "&Run in terminal"
 command = "konsole --hold --workdir {active_dir} -e {active_path}"
 ```
 
-With Alacritty: `alacritty --hold --working-directory {active_dir} -e {active_path}`; with kitty: `kitty --hold --directory {active_dir} {active_path}`.
+With Alacritty:
+
+```toml
+[[commands]]
+name = "&Run in terminal"
+command = "alacritty --hold --working-directory {active_dir} -e {active_path}"
+```
+
+With kitty:
+
+```toml
+[[commands]]
+name = "&Run in terminal"
+command = "kitty --hold --directory {active_dir} {active_path}"
+```
+
+With WezTerm (it has no `--hold`, and a running copy would ignore `--config`, hence the new process):
+
+```toml
+[[commands]]
+name = "&Run in terminal"
+command = 'wezterm --config exit_behavior=\"Hold\" start --always-new-process --cwd {active_dir} {active_path}'
+```
+
+### Commands that need a shell
+
+Commands run without a shell, so `&&`, pipes and `>` don't work by themselves: start a shell with `sh -c`. Pass the path as an argument rather than writing it into the script, so a file name can't run code. This one writes a listing of the folder under the cursor to `list.txt` in the other panel:
+
+```toml
+[[commands]]
+name = "&List files"
+command = '''sh -c 'ls -l "$1" > "$2/list.txt"' sh {active_path} {inactive_dir}'''
+```
 
 ### Windows that open behind yagni-commander
 
