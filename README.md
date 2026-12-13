@@ -96,12 +96,12 @@ Nothing is added to a command by itself, so use a parameter to pass the file. Th
 
 ### Programs that need a terminal
 
-A program that runs in a terminal, such as lazygit, needs a terminal to run in: start one with the program. With WezTerm:
+A program that runs in a terminal, such as lazygit, needs a terminal to run in: start one with the program, in the active panel's folder (`{active_dir}`). With WezTerm:
 
 ```toml
 [[commands]]
 name = "&Lazygit"
-command = "wezterm start --cwd {active_path} lazygit"
+command = "wezterm start --cwd {active_dir} lazygit"
 ```
 
 With kitty:
@@ -109,7 +109,7 @@ With kitty:
 ```toml
 [[commands]]
 name = "&Lazygit"
-command = "kitty --directory {active_path} lazygit"
+command = "kitty --directory {active_dir} lazygit"
 ```
 
 ### Seeing a script's output
@@ -163,7 +163,7 @@ A program the editor (F4), a user command or the terminal setting (Ctrl-Shift-T)
 - **VS Code:** `editor = "code -n"` opens a new window, which comes to the front.
 - **macOS, any app:** start it with `open -a`, which brings it forward, for example `open -a "DB Browser for SQLite" {active_path}`. An app started this way gets a minimal `PATH`, so give programs it runs by their full path.
 - **macOS, a terminal:** start it through `open -n`, which brings the new instance forward, and pass the folder with `--args`, since `open` doesn't pass on the working folder: `terminal = "open -na WezTerm --args start --cwd {active_dir}"`.
-- **macOS, a running app:** run the command, then `open -a` to bring the app forward: `sh -c 'wezterm start --cwd "$1" lazygit; open -a WezTerm' sh {active_path}`.
+- **macOS, a running app:** run the command, then `open -a` to bring the app forward: `sh -c 'wezterm start --cwd "$1" lazygit; open -a WezTerm' sh {active_dir}`.
 
 ## Remote folders (SFTP)
 
