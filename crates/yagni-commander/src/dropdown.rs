@@ -115,6 +115,16 @@ impl Dropdown {
         cx.notify();
     }
 
+    /// The mouse moved over a row: the highlight goes there, never scrolling.
+    /// Called for moves only, so a popup that opens or scrolls under a still
+    /// mouse leaves the highlight to the keys.
+    fn hover(&mut self, row: usize, cx: &mut Context<Self>) {
+        if self.cursor != row {
+            self.cursor = row;
+            cx.notify();
+        }
+    }
+
     fn pick(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.close(window, cx);
         if ix != self.selected {
@@ -157,6 +167,7 @@ impl Dropdown {
                 .when(at_cursor, |d| {
                     d.bg(colors.accent).text_color(colors.text_on_accent)
                 })
+                .on_mouse_move(cx.listener(move |this, _, _, cx| this.hover(ix, cx)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, window, cx| {

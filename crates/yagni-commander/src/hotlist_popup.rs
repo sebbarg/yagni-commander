@@ -92,6 +92,16 @@ impl HotlistPopup {
         cx.notify();
     }
 
+    /// The mouse moved over a row: the highlight goes there, never scrolling.
+    /// Called for moves only, so a popup that opens or scrolls under a still
+    /// mouse leaves the highlight to the keys.
+    fn hover(&mut self, row: usize, cx: &mut Context<Self>) {
+        if self.highlight != row {
+            self.highlight = row;
+            cx.notify();
+        }
+    }
+
     fn pick(&mut self, row: usize, cx: &mut Context<Self>) {
         let count = self.entries.len();
         cx.emit(match row {
@@ -139,6 +149,7 @@ impl Render for HotlistPopup {
                 .when(highlighted, |d| {
                     d.bg(colors.accent).text_color(colors.text_on_accent)
                 })
+                .on_mouse_move(cx.listener(move |this, _, _, cx| this.hover(ix, cx)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _, _, cx| {

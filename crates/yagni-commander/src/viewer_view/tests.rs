@@ -3543,6 +3543,26 @@ mod source_mode {
         }
 
         #[gpui_kit::test]
+        fn the_mouse_moves_the_highlight_and_ends_the_search(cx: &mut TestAppContext) {
+            let (_tmp, viewer, mut vcx) = view_named("main.rs", RUST, None, cx);
+            settle(&viewer, &mut vcx);
+            vcx.simulate_keystrokes("l");
+            assert!(popup(&viewer, &mut vcx).is_some());
+            vcx.simulate_input("b");
+            let typed = |vcx: &mut VisualTestContext| {
+                viewer.read_with(vcx, |v, cx| {
+                    v.language.as_ref().unwrap().0.read(cx).typed.clone()
+                })
+            };
+            assert_eq!(typed(&mut vcx), "b");
+            assert_ne!(popup(&viewer, &mut vcx), Some(2));
+            let at = vcx.debug_bounds("language-row-2").unwrap().center();
+            vcx.simulate_mouse_move(at, None, gpui_kit::Modifiers::none());
+            assert_eq!(popup(&viewer, &mut vcx), Some(2));
+            assert_eq!(typed(&mut vcx), "");
+        }
+
+        #[gpui_kit::test]
         fn l_works_only_in_source_mode(cx: &mut TestAppContext) {
             let (_tmp, viewer, mut vcx) = view_named("main.rs", RUST, None, cx);
             settle(&viewer, &mut vcx);

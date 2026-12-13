@@ -781,6 +781,16 @@ impl FindDialog {
         cx.notify();
     }
 
+    /// The mouse moved over a row of the popup: the cursor goes there.
+    /// Called for moves only, so a popup that opens under a still mouse
+    /// leaves the cursor to the keys.
+    fn hover_skip(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if self.skip_cursor != ix {
+            self.skip_cursor = ix;
+            cx.notify();
+        }
+    }
+
     /// Turns a folder on or off; remembered across restarts (state file).
     fn toggle_skip(&mut self, ix: usize, cx: &mut Context<Self>) {
         self.skip[ix] = !self.skip[ix];
@@ -847,6 +857,7 @@ impl FindDialog {
                     .when(at_cursor, |d| {
                         d.bg(colors.accent).text_color(colors.text_on_accent)
                     })
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| this.hover_skip(ix, cx)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, _, cx| {

@@ -1035,6 +1035,13 @@ fn center(cx: &mut VisualTestContext, selector: &str) -> gpui_kit::Point<gpui_ki
         .center()
 }
 
+/// Moves the mouse onto `selector`, no button pressed.
+fn hover(cx: &mut VisualTestContext, selector: &str) {
+    let position = center(cx, selector);
+    cx.simulate_mouse_move(position, None, gpui_kit::Modifiers::none());
+    cx.run_until_parked();
+}
+
 fn click(cx: &mut VisualTestContext, selector: &str, click_count: usize) {
     let position = center(cx, selector);
     click_at(cx, position, click_count);
@@ -4689,6 +4696,19 @@ mod mounts {
     }
 
     #[gpui_kit::test]
+    fn the_mouse_moves_the_highlight(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        use_places(&tmp, cx);
+        cx.simulate_keystrokes("alt-f1");
+        hover(cx, "mounts-row-3");
+        assert_eq!(highlight(cx), 3);
+        hover(cx, "mounts-row-1");
+        assert_eq!(highlight(cx), 1);
+        cx.simulate_keystrokes("enter");
+        assert_eq!(path(&commander, Side::Left, cx), tmp.path().join("a"));
+    }
+
+    #[gpui_kit::test]
     fn alt_f1_opens_the_left_dropdown_and_escape_closes_it(cx: &mut TestAppContext) {
         let (tmp, commander, cx) = open(cx);
         use_places(&tmp, cx);
@@ -5033,6 +5053,43 @@ mod hotlist {
         click(cx, "hotlist-row-1", 1);
         assert!(!hotlist_open(cx));
         assert_eq!(path(&commander, Side::Left, cx), tmp.path().join("b"));
+    }
+
+    #[gpui_kit::test]
+    fn the_mouse_moves_the_highlight(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        use_hotlist(&tmp, &cfg, &[], cx);
+        cx.simulate_keystrokes("ctrl-d");
+        // Also the rows below the list: Configure...
+        for row in [3, 2, 1] {
+            hover(cx, &format!("hotlist-row-{row}"));
+            assert_eq!(highlight(cx), row);
+        }
+        // Off the rows it stays, and the keys go on from it.
+        hover(cx, "hotlist-title");
+        assert_eq!(highlight(cx), 1);
+        cx.simulate_keystrokes("up down enter");
+        assert_eq!(path(&commander, Side::Left, cx), tmp.path().join("b"));
+    }
+
+    #[gpui_kit::test]
+    fn a_still_mouse_leaves_the_highlight_to_the_keys(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        use_hotlist(&tmp, &cfg, &[], cx);
+        cx.simulate_keystrokes("ctrl-d");
+        let at = center(cx, "hotlist-row-2");
+        cx.simulate_keystrokes("escape");
+        cx.simulate_mouse_move(at, None, gpui_kit::Modifiers::none());
+        // Opens under the mouse.
+        cx.simulate_keystrokes("ctrl-d");
+        cx.run_until_parked();
+        assert_eq!(highlight(cx), 0);
+        cx.simulate_keystrokes("down");
+        assert_eq!(highlight(cx), 1);
+        hover(cx, "hotlist-row-2");
+        assert_eq!(highlight(cx), 2);
     }
 
     #[gpui_kit::test]
@@ -7661,6 +7718,20 @@ mod find_files {
     }
 
     #[gpui_kit::test]
+    fn the_mouse_moves_the_skip_popups_cursor(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = opened(cx);
+        cx.simulate_keystrokes("alt-f7");
+        cx.run_until_parked();
+        click(cx, "find-skip", 1);
+        hover(cx, "find-skip-row-3"); // obj
+        cx.simulate_keystrokes("space");
+        assert_eq!(
+            dialog(cx).read_with(cx, |v, _| v.skip_text()),
+            ".git, node_modules, obj"
+        );
+    }
+
+    #[gpui_kit::test]
     fn the_saved_skip_list_is_used_on_the_next_start(cx: &mut TestAppContext) {
         let (tmp, _commander, cx) = opened(cx);
         with_tooling(&tmp);
@@ -8896,6 +8967,22 @@ mod themes {
     }
 
     #[gpui_kit::test]
+    fn the_mouse_moves_the_dropdowns_highlight(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        use_config(cfg.path(), "", cx);
+        activate(cx);
+        cx.simulate_keystrokes("ctrl-,");
+        cx.run_until_parked();
+        click(cx, "settings-theme", 1);
+        hover(cx, "dropdown-theme-row-5");
+        assert_eq!(theme_name(cx), "Tokyo Night", "nothing picked yet");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert_eq!(theme_name(cx), "Classic");
+    }
+
+    #[gpui_kit::test]
     fn a_click_elsewhere_closes_the_list_and_keeps_its_focus(cx: &mut TestAppContext) {
         let (_tmp, _commander, cx) = open(cx);
         let cfg = tempfile::tempdir().unwrap();
@@ -9154,6 +9241,18 @@ mod open_with {
         cx.simulate_keystrokes("enter");
         assert!(!is_open(cx));
         assert_eq!(started(tmp.path(), cx), "Gedit");
+    }
+
+    #[gpui_kit::test]
+    fn the_mouse_moves_the_highlight(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        use_apps(tmp.path(), &["Kate", "Gedit", "Vim"], cx);
+        cx.simulate_keystrokes("end");
+        open_popup(cx);
+        hover(cx, "open-with-row-2");
+        assert_eq!(highlight(cx), 2);
+        cx.simulate_keystrokes("enter");
+        assert_eq!(started(tmp.path(), cx), "Vim");
     }
 
     #[gpui_kit::test]
