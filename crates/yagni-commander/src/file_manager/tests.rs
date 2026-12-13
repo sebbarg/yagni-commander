@@ -2577,7 +2577,7 @@ mod check_for_updates {
         ready_to_update("", cx);
         release("v0.0.1", cx);
         click_button(cx);
-        assert!(box_text(cx).ends_with("is the latest version."));
+        assert!(box_text(cx).ends_with("You're on the latest version."));
         assert!(!button_shown(cx));
     }
 
@@ -2619,7 +2619,7 @@ mod check_for_updates {
         cx.run_until_parked();
         assert!(checking_shown(cx));
         wait_until(cx, answered);
-        assert!(box_text(cx).ends_with("is the latest version."));
+        assert!(box_text(cx).ends_with("You're on the latest version."));
     }
 
     /// Cancelled by `keys`: the box closes, the answer is never shown, the
@@ -2874,10 +2874,9 @@ mod check_for_updates {
         let (_tmp, commander, cx) = open(cx);
         release("v0.0.1", cx);
         check(cx);
-        let version = env!("CARGO_PKG_VERSION");
         assert_eq!(
             box_text(cx),
-            format!("Check for updates\nyagni-commander {version} is the latest version.")
+            "Check for updates\nYou're on the latest version."
         );
         cx.simulate_keystrokes("enter");
         cx.run_until_parked();
@@ -2946,7 +2945,7 @@ mod check_for_updates {
         ready_to_update("", cx);
         release("v0.0.1", cx);
         check(cx);
-        assert!(box_text(cx).contains("is the latest version"));
+        assert!(box_text(cx).contains("You're on the latest version"));
         assert!(!button_shown(cx));
     }
 
@@ -2970,7 +2969,7 @@ mod check_for_updates {
         cx.dispatch_action(crate::actions::CheckForUpdates);
         cx.dispatch_action(crate::actions::CheckForUpdates);
         wait_until(cx, answered);
-        assert!(box_text(cx).contains("is the latest version"));
+        assert!(box_text(cx).contains("You're on the latest version"));
         cx.simulate_keystrokes("enter");
         for _ in 0..10 {
             cx.executor()

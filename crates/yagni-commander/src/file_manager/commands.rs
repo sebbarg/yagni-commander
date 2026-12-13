@@ -1218,8 +1218,8 @@ impl FileManager {
         let title = "Check for updates";
         match result {
             Err(e) => show_error("Cannot check for updates", e, refocus, window, cx),
-            Ok(update::Check::UpToDate(current)) => {
-                let text = format!("yagni-commander {current} is the latest version.");
+            Ok(update::Check::UpToDate(_)) => {
+                let text = "You're on the latest version.";
                 show_message(title, text, "OK", refocus, window, cx);
             }
             Ok(update::Check::Available { latest, current }) => {
