@@ -296,14 +296,23 @@ impl Render for HotlistDialog {
                     }),
                 )
                 .child(
-                    div().w(crate::zoom::rems_from_px(140.0)).child(
-                        StyledText::new(label.text)
-                            .with_highlights(label.underline.map(|r| (r, underline))),
-                    ),
+                    div()
+                        .debug_selector(move || format!("hotlist-entry-name-{ix}"))
+                        // A fixed column, whatever the lengths beside it.
+                        .flex_none()
+                        .w(crate::zoom::rems_from_px(140.0))
+                        .truncate()
+                        .child(
+                            StyledText::new(label.text)
+                                .with_highlights(label.underline.map(|r| (r, underline))),
+                        ),
                 )
                 .child(
                     div()
+                        .debug_selector(move || format!("hotlist-entry-path-{ix}"))
                         .flex_1()
+                        .min_w_0()
+                        .truncate()
                         .when(!at_cursor, |d| d.text_color(colors.text_secondary))
                         .child(entry.path.clone()),
                 )

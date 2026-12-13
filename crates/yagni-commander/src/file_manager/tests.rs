@@ -11338,6 +11338,36 @@ mod user_commands {
         assert_eq!(recorded(tmp.path(), cx), want);
     }
 
+    /// A long command once squeezed its name, so it started further left than
+    /// the others; a long name ran into its command.
+    #[gpui_kit::test]
+    fn configure_lines_the_commands_up_whatever_their_length(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let (long_name, long_command) = ("name ".repeat(20), "x ".repeat(300));
+        let text = format!(
+            "[[commands]]\nname = \"a\"\ncommand = \"x\"\n\n[[commands]]\nname = \"b\"\ncommand = \"{long_command}\"\n\n[[commands]]\nname = \"{long_name}\"\ncommand = \"x\"\n"
+        );
+        use_config(cfg.path(), &text, cx);
+        cx.simulate_keystrokes("ctrl-s up enter");
+        cx.run_until_parked();
+        assert!(dialog_open(cx));
+        let mut cell = |what: &str, ix: usize| {
+            bounds(cx, format!("hotlist-entry-{what}-{ix}")).expect("drawn")
+        };
+        let (name, path, row) = (
+            cell("name", 0),
+            cell("path", 0),
+            cell("path", 0).size.height,
+        );
+        for ix in 1..3 {
+            assert_eq!(cell("name", ix).size.width, name.size.width, "name {ix}");
+            assert_eq!(cell("path", ix).left(), path.left(), "command {ix}");
+            assert_eq!(cell("path", ix).right(), path.right(), "command {ix}");
+            assert_eq!(cell("path", ix).size.height, row, "one line {ix}");
+        }
+    }
+
     #[gpui_kit::test]
     fn help_lists_the_parameters_over_the_dialog(cx: &mut TestAppContext) {
         let (_tmp, _commander, cx) = open(cx);
