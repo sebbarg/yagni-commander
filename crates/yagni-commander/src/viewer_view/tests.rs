@@ -343,6 +343,34 @@ fn dragging_the_scrollbar_moves_by_byte_position(cx: &mut TestAppContext) {
     assert_eq!(shown(&viewer, &mut cx).last().unwrap(), "line 10000");
 }
 
+/// Like every other scrollbar's: long enough to see in a long file, at the
+/// track's ends at the file's, and gone when the whole file shows.
+#[gpui_kit::test]
+fn the_thumb_shows_the_place_in_a_long_file(cx: &mut TestAppContext) {
+    let (_tmp, _viewer, mut cx) = view(&numbered(10_000), cx);
+    let track = bounds_of(&mut cx, "viewer-scrollbar");
+    let thumb = bounds_of(&mut cx, "viewer-thumb");
+    assert_eq!(thumb.size, size(px(4.0), px(48.0)));
+    let window = cx.update(|window, _| window.viewport_size());
+    assert_eq!(track.right(), window.width, "at the window's edge");
+    assert_eq!(thumb.top(), track.top());
+    cx.simulate_keystrokes("end");
+    cx.run_until_parked();
+    let thumb = bounds_of(&mut cx, "viewer-thumb");
+    assert!(
+        (thumb.bottom() - track.bottom()).abs() < px(1.0),
+        "{thumb:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn a_file_shown_whole_has_no_thumb(cx: &mut TestAppContext) {
+    let (_tmp, _viewer, mut cx) = view(&numbered(3), cx);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("viewer-scrollbar").is_some());
+    assert!(cx.debug_bounds("viewer-thumb").is_none());
+}
+
 #[gpui_kit::test]
 fn clicking_the_track_jumps_there(cx: &mut TestAppContext) {
     let (_tmp, viewer, mut cx) = view(&numbered(10_000), cx);

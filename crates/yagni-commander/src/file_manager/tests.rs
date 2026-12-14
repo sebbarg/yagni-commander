@@ -1022,6 +1022,23 @@ fn shown_in(cx: &mut VisualTestContext, row: &str, list: &str) -> bool {
     row.top() >= list.top() && row.bottom() <= list.bottom()
 }
 
+/// A long list: `rows` (a `scroll_area`) reaches the right edge of `frame`,
+/// up to its border, and the scrollbar lies between that and `row`.
+fn assert_scrollbar_at_edge(cx: &mut VisualTestContext, row: &str, rows: &str, frame: &str) {
+    for _ in 0..3 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    let width = cx.update(|_, cx| crate::scroll_area::scrollbar_width(cx));
+    let mut right = |selector: &str| {
+        bounds(cx, selector.to_owned())
+            .unwrap_or_else(|| panic!("{selector} not drawn"))
+            .right()
+    };
+    assert_eq!(right(rows), right(frame) - px(1.0), "{rows} in {frame}");
+    assert_eq!(right(row), right(rows) - width, "{row} in {rows}");
+}
+
 /// Whether `selector` lies inside the window.
 fn inside_window(cx: &mut VisualTestContext, selector: &str) -> bool {
     let shown = bounds(cx, selector.to_owned()).unwrap_or_else(|| panic!("{selector} not drawn"));
@@ -4301,6 +4318,19 @@ mod menu_bar {
         // Up from nothing selected goes to the last item.
         cx.simulate_keystrokes("up");
         assert!(shown_in(cx, last, "menu-popup"));
+    }
+
+    /// gpui-component's own scrollbar covered the keys (owner, 2026-12-14).
+    #[gpui_kit::test]
+    fn a_scrolling_menus_scrollbar_leaves_the_keys_free(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        cx.simulate_resize(gpui_kit::size(px(1000.0), px(400.0)));
+        cx.simulate_keystrokes("alt-f up");
+        assert!(shown_in(cx, "kbd:alt-f4", "menu-popup"));
+        let menu = bounds(cx, "menu-popup".into()).unwrap();
+        let key = bounds(cx, "kbd:alt-f4".into()).unwrap();
+        let bar = cx.update(|_, cx| crate::scroll_area::scrollbar_width(cx));
+        assert!(key.right() <= menu.right() - bar, "{key:?} in {menu:?}");
     }
 
     #[gpui_kit::test]
@@ -10010,6 +10040,28 @@ mod connect {
     }
 
     #[gpui_kit::test]
+    fn many_hosts_scroll_with_a_scrollbar(cx: &mut TestAppContext) {
+        let (_tmp, home, _commander, cx) = with_hosts(cx);
+        let hosts: String = (10..50).map(|n| format!("Host h{n}\n")).collect();
+        std::fs::write(home.path().join(".ssh/config"), hosts).unwrap();
+        cx.simulate_keystrokes("ctrl-f");
+        assert_scrollbar_at_edge(cx, "connect-row-0", "connect-rows", "connect-list");
+        assert!(!shown_in(cx, "connect-row-39", "connect-rows"));
+        for _ in 0..39 {
+            cx.simulate_keystrokes("down");
+        }
+        assert!(shown_in(cx, "connect-row-39", "connect-rows"));
+        // In a short window the list gives way, not the dialog around it.
+        cx.simulate_resize(gpui_kit::size(px(900.0), px(400.0)));
+        cx.simulate_keystrokes("up");
+        assert!(shown_in(cx, "connect-row-38", "connect-rows"));
+        let list = bounds(cx, "connect-list".into()).unwrap();
+        let button = bounds(cx, "button-Connect".into()).unwrap();
+        assert!(list.bottom() < button.top(), "{list:?} over {button:?}");
+        assert!(inside_window(cx, "button-Connect"));
+    }
+
+    #[gpui_kit::test]
     fn typing_filters_and_arrows_move_while_the_field_has_focus(cx: &mut TestAppContext) {
         let (_tmp, _home, commander, cx) = with_hosts(cx);
         cx.simulate_keystrokes("ctrl-f");
@@ -12249,6 +12301,22 @@ mod shared_clipboard {
         let fm = file_manager(cx);
         let focused = cx.update(|window, cx| fm.read(cx).focus.is_focused(window));
         assert!(focused, "focus is back on the panels");
+    }
+
+    #[gpui_kit::test]
+    fn many_items_scroll_with_a_scrollbar(cx: &mut TestAppContext) {
+        let (_tmp, dir, _cfg, cx) = with_host(cx);
+        push("one", 1, &dir, cx);
+        let first = dir.join(&items(&dir)[0]);
+        for n in 10..40 {
+            let name = format!("17000000000{n}-testbox-000000{n}.txt");
+            std::fs::copy(&first, dir.join(name)).unwrap();
+        }
+        list_dialog(cx);
+        assert_eq!(rows(cx), Some(31));
+        assert_scrollbar_at_edge(cx, "shared-row-0", "shared-rows", "shared-list");
+        cx.simulate_keystrokes("end");
+        assert!(shown_in(cx, "shared-row-30", "shared-rows"));
     }
 
     #[gpui_kit::test]

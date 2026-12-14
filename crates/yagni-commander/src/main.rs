@@ -140,6 +140,7 @@ fn main() {
             theme.install(cx);
             cx.set_global(app_state.state.zoom());
             zoom::apply_ui(cx);
+            scroll_area::init(cx);
             cx.set_global(current);
             actions::bind_default_keys(cx);
 

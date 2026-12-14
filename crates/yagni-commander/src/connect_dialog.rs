@@ -14,6 +14,7 @@ use gpui_kit::{
 use yagni_commander_core::ssh_config::SshHost;
 
 use crate::file_manager::commands::dialog_field;
+use crate::scroll_area::{dialog_list_room, follow_overflow, scroll_area};
 use crate::theme::Theme;
 use crate::zoom::rems_from_px;
 
@@ -118,7 +119,8 @@ fn rows_for(hosts: &[SshHost], typed: &str) -> Vec<Row> {
 }
 
 impl Render for ConnectDialog {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        follow_overflow(&self.scroll, window, cx);
         let colors = Theme::get(cx).colors.clone();
         let rows = self.rows.iter().enumerate().map(|(ix, row)| {
             let at_cursor = ix == self.cursor;
@@ -132,6 +134,7 @@ impl Render for ConnectDialog {
                 .flex()
                 .items_center()
                 .h(rems_from_px(ROW_HEIGHT))
+                .flex_none()
                 .gap(rems_from_px(16.0))
                 .px(rems_from_px(8.0))
                 .when(at_cursor, |d| {
@@ -187,10 +190,11 @@ impl Render for ConnectDialog {
             .child(dialog_field(&self.field))
             .child(
                 div()
-                    .id("connect-list")
-                    .track_scroll(&self.scroll)
-                    .overflow_y_scroll()
+                    .debug_selector(|| "connect-list".into())
+                    .flex()
+                    .flex_col()
                     .h(rems_from_px(ROW_HEIGHT * VISIBLE_ROWS))
+                    .max_h(dialog_list_room(230.0, window, cx))
                     .border_1()
                     .border_color(colors.border)
                     .bg(colors.panel_bg)
@@ -203,7 +207,7 @@ impl Render for ConnectDialog {
                                 .child("No hosts in ~/.ssh/config. Type user@host."),
                         )
                     })
-                    .children(rows),
+                    .child(scroll_area("connect-rows", &self.scroll, rows, cx)),
             )
     }
 }

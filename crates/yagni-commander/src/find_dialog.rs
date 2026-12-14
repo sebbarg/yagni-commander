@@ -1115,7 +1115,6 @@ impl Render for FindDialog {
                     .child(crate::scroll_area::thin_scrollbar(
                         &self.scroll,
                         "find-scrollbar",
-                        cx,
                     )),
             )
             .child(

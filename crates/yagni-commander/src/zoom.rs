@@ -73,6 +73,7 @@ pub fn dialog_width(px_at_base: f32, cx: &App) -> Pixels {
 pub fn apply_ui(cx: &mut App) {
     let ui = Zoom::get(cx).ui;
     ComponentTheme::global_mut(cx).font_size = px(ui);
+    crate::scroll_area::install_scrollbars(cx);
     cx.refresh_windows();
 }
 

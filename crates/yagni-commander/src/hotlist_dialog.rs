@@ -28,7 +28,7 @@ use crate::file_manager::FileManager;
 use crate::file_manager::commands::{
     dialog_input, focus_when_open, select_field, show_box, show_box_with, show_error, text_field,
 };
-use crate::scroll_area::{follow_overflow, scroll_area, scroll_text};
+use crate::scroll_area::{dialog_list_room, follow_overflow, scroll_area, scroll_text};
 use crate::theme::Theme;
 
 /// What the dialog edits.
@@ -360,7 +360,7 @@ impl Render for HotlistDialog {
                     })
                     .child(
                         scroll_area("hotlist-entries", &self.scroll, rows, cx)
-                            .max_h(list_room(window, cx)),
+                            .max_h(dialog_list_room(330.0, window, cx)),
                     ),
             )
             .child(
@@ -798,7 +798,7 @@ fn show_command_help(
                     .child("Examples"),
             )
             .child(div().flex().flex_col().children(examples));
-        scroll_text("command-help", &scroll, content, cx)
+        scroll_text("command-help", &scroll, content)
             .max_h(max_height)
             .into_any_element()
     };
@@ -832,15 +832,6 @@ fn value_text(value: &Option<std::ffi::OsString>) -> (String, bool) {
         Some(value) if value.is_empty() => ("(empty)".to_owned(), false),
         Some(value) => (value.to_string_lossy().into_owned(), true),
     }
-}
-
-/// The height the Configure list may take: the window's, less the
-/// dialog's title, fields and buttons and a margin. Past it the list
-/// scrolls; at least a few rows.
-fn list_room(window: &Window, cx: &App) -> gpui_kit::Pixels {
-    let level = crate::zoom::Zoom::get(cx).ui;
-    let room = window.viewport_size().height - px(crate::zoom::scaled(330.0, level));
-    room.max(px(crate::zoom::scaled(120.0, level)))
 }
 
 /// The height a box's body may take: the window's, less the box's title
@@ -896,7 +887,7 @@ pub(crate) fn show_command_values(
             .gap(crate::zoom::rems_from_px(8.0))
             .child(VALUES_HELP)
             .child(div().flex().flex_col().children(rows));
-        scroll_text("command-values", &scroll, content, cx)
+        scroll_text("command-values", &scroll, content)
             .max_h(max_height)
             .into_any_element()
     };

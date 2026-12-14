@@ -32,6 +32,7 @@ use crate::actions::viewer::{
 use crate::app_state::AppState;
 use crate::file_manager::commands::{configured_editor, show_error, show_message};
 use crate::rem_scope::RemScope;
+use crate::scroll_area::{min_thumb, thin_thumb};
 use crate::theme::Theme;
 use crate::zoom::{Zoom, rems_from_px, scaled};
 
@@ -53,7 +54,6 @@ const PADDING: f32 = 8.0;
 const MARKDOWN_PADDING: f32 = 32.0;
 const LINE_HEIGHT: f32 = 18.0;
 const STATUS_HEIGHT: f32 = 22.0;
-const SCROLLBAR_WIDTH: f32 = 12.0;
 /// The text size (gpui-component's default monospace size).
 const MONO_SIZE: f32 = 13.0;
 /// The status line's text size.
@@ -843,15 +843,20 @@ impl ViewerView {
         }
     }
 
-    fn render_scrollbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = &Theme::get(cx).colors;
+    /// The scrollbar every list has, over byte positions.
+    fn render_scrollbar(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let len = self.doc.len().max(1) as f32;
-        let start = self.top as f32 / len;
-        let size = ((self.shown_end - self.top) as f32 / len).max(0.02);
+        let shown = (self.shown_end - self.top) as f32 / len;
+        // How far down, 1 at the end, so that a thumb drawn longer than its
+        // share still ends with the track.
+        let progress = (self.top as f32 / len / (1.0 - shown).max(f32::EPSILON)).min(1.0);
+        let shortest = f32::from(min_thumb(cx)) / Self::track(window, cx).1;
+        let size = shown.max(shortest).min(1.0);
+        let all_shown = self.top == 0 && self.shown_end >= self.doc.len();
         div()
             .id("viewer-scrollbar")
             .debug_selector(|| "viewer-scrollbar".into())
-            .w(rems_from_px(SCROLLBAR_WIDTH))
+            .w(px(scrollbar_width(cx)))
             .h_full()
             .flex_none()
             .relative()
@@ -862,21 +867,14 @@ impl ViewerView {
                     this.drag_to(f32::from(event.position.y), window, cx);
                 }),
             )
-            .child(
-                div()
-                    .debug_selector(|| "viewer-thumb".into())
-                    .absolute()
-                    .left(rems_from_px(2.0))
-                    .right(rems_from_px(2.0))
-                    .top(gpui_kit::relative(start.min(1.0 - size)))
-                    .h(gpui_kit::relative(size.min(1.0)))
-                    .rounded(rems_from_px(3.0))
-                    .bg(if self.dragging_thumb {
-                        colors.accent
-                    } else {
-                        colors.border
-                    }),
-            )
+            .when(!all_shown, |track| {
+                track.child(
+                    thin_thumb(cx)
+                        .debug_selector(|| "viewer-thumb".into())
+                        .top(gpui_kit::relative(progress * (1.0 - size)))
+                        .h(gpui_kit::relative(size)),
+                )
+            })
     }
 }
 
@@ -1116,7 +1114,12 @@ impl Render for ViewerView {
                                 .flex()
                                 .flex_1()
                                 .min_h_0()
-                                .p(rems_from_px(PADDING))
+                                // The scrollbar sits at the window's edge,
+                                // as in Markdown mode; the text keeps its
+                                // padding beside it.
+                                .pl(rems_from_px(PADDING))
+                                .py(rems_from_px(PADDING))
+                                .gap(rems_from_px(PADDING))
                                 .child(
                                     div()
                                         .id("viewer-text")
@@ -1134,7 +1137,7 @@ impl Render for ViewerView {
                                         .line_height(rems_from_px(LINE_HEIGHT))
                                         .children(row_elements),
                                 )
-                                .child(self.render_scrollbar(cx)),
+                                .child(self.render_scrollbar(window, cx)),
                         )
                     })
                     .child(
@@ -1201,8 +1204,9 @@ fn status_height(cx: &App) -> f32 {
     at_level(STATUS_HEIGHT, cx)
 }
 
+/// At the UI level, like every other scrollbar's.
 fn scrollbar_width(cx: &App) -> f32 {
-    at_level(SCROLLBAR_WIDTH, cx)
+    f32::from(crate::scroll_area::scrollbar_width(cx))
 }
 
 #[cfg(test)]

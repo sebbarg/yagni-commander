@@ -78,6 +78,7 @@ Decided with the owner 2026-10-04, on the `zoom` branch, modeled on Zed.
 - Both levels are kept in the state file (`ui_zoom`, `viewer_zoom`, in px) and apply from the first frame after a restart. A missing or out-of-range value means 16 (clamped).
 - Show menu: Zoom in, Zoom out, Actual size, with their keys. They act on the UI level.
 - Everything we draw scales: panels, status line, menu bar, hotlist popup, dialog bodies and their widths. 1 px borders stay 1 px.
+- Scrollbars look the same everywhere (owner, 2026-12-14): lists, menus, dialogs and the viewer. Thin, shown while the content doesn't fit, never over text, at the UI zoom (in the viewer too).
 - Known limits: menu dropdown rows are a fixed 26 px (gpui-component's `PopupMenu`), so their text gets tight from about 140%. The native macOS menu bar does not scale. While a viewer window has focus, every macOS menu item but Quit is disabled (the menu's actions belong to the main window); the viewer zooms by its keys (owner, 2026-10-04: fine as is). The default window size stays in px. Dialogs are not clamped to the window: at large zoom in a small window some overflow (at 24 px in a 1200x800 window Settings clips at the bottom; at 32 px the hotlist Configure dialog is wider than the window). At larger zoom optional columns make way for Name sooner (see File list).
 
 ### File list
