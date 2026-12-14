@@ -9,19 +9,20 @@ version = "1.27.2"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/sebbarg/yagni-commander"
-# The oldest Rust that builds the tree (checked 2026-10-04): gpui-pre 0.3.7 uses
-# `std::hint::cold_path`, stable in 1.95, and declares no rust-version itself.
-rust-version = "1.95"
+# The oldest Rust that builds the tree (checked 2026-12-14): gpui-macros 0.3.0
+# uses `trim_prefix_suffix`, unstable before 1.100, and declares no
+# rust-version itself.
+rust-version = "1.100"
 
 [workspace.dependencies]
 yagni-commander-core = { path = "crates/yagni-commander-core" }
 
-# gpui-kit (Longbridge) re-exports gpui (the `gpui-pre` snapshot of a Zed commit),
+# gpui-kit (Longbridge) re-exports gpui (the official crates.io `gpui`, pinned),
 # the platform layer and gpui-component. Import everything through `gpui_kit`.
 # The F3 viewer's source mode: one feature per language (each grammar is C,
 # built by `cc` and linked statically; JSON comes with `tree-sitter`). Sizes
 # and the owner's choice of languages: SPEC, F3 viewer.
-gpui-kit = { version = "0.10", features = [
+gpui-kit = { version = "1.0", features = [
     "tree-sitter",
     "tree-sitter-bash",
     "tree-sitter-c",
@@ -108,11 +109,11 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # Source mode's XML and DTD: the grammars, their highlight queries and the
 # tree-sitter they load into (gpui-kit's version: no second copy). The
 # grammar crate is new (two C parsers, built by cc).
-tree-sitter = "0.26"
+tree-sitter = "0.27"
 tree-sitter-xml = "0.7"
 # SVG in image mode: parsed by usvg, drawn by resvg. gpui renders its icons with
 # it, so it is in the tree with these features: same version, no new crate.
-resvg = { version = "0.46", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
+resvg = { version = "0.49", default-features = false, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

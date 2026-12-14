@@ -2,7 +2,7 @@
 """Writes crates/yagni-commander/assets/fonts/ from the Nerd Fonts release.
 
 gpui's Linux text system drops any font face without a glyph for 'm'
-(gpui-pre-wgpu, cosmic_text_system.rs, `load_family`), and the symbols-only
+(gpui_renderer_wgpu, cosmic_text_system.rs, `load_family`), and the symbols-only
 font has no letters. So 'm' is mapped to the font's empty `nonmarkingreturn`
 glyph: the icons are untouched, and an 'm' drawn in this font is blank. Needs fontTools
 (`pip install fonttools`, e.g. in a venv).

@@ -4,7 +4,7 @@
 
 use gpui_kit::{
     AnyElement, App, Bounds, Div, Element, ElementId, GlobalElementId, InspectorElementId,
-    IntoElement, LayoutId, ParentElement, Pixels, StyleRefinement, Styled, Window, div,
+    LayoutId, ParentElement, Pixels, StyleRefinement, Styled, Window, div,
 };
 
 /// A `div` whose content measures rems against `rem_size` instead of the
@@ -32,14 +32,6 @@ impl Styled for RemScope {
 impl ParentElement for RemScope {
     fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
         self.div.extend(elements);
-    }
-}
-
-impl IntoElement for RemScope {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
     }
 }
 
@@ -112,7 +104,8 @@ impl Element for RemScope {
 mod tests {
     use super::*;
     use gpui_kit::{
-        Context, InteractiveElement, Render, TestAppContext, VisualTestContext, px, rems,
+        Context, InteractiveElement, IntoElement, Render, TestAppContext, VisualTestContext, px,
+        rems,
     };
 
     struct Scoped;

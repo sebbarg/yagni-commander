@@ -295,7 +295,7 @@ pub fn quits(keystroke: &gpui_kit::Keystroke) -> bool {
 const NATIVE_MENU_ONLY: &str = "NativeMenuOnly";
 
 /// Whether gpui's native macOS menu can show `key` as a key equivalent: a
-/// character or a key gpui-pre-macos `key_to_native` knows. For any other
+/// character or a key gpui_platform_macos `key_to_menu_equivalent` knows. For any other
 /// AppKit takes the name's first letter, which also works as a shortcut:
 /// Shift-Enter showed as Shift-E (owner, 2026-10-27).
 #[cfg(test)]

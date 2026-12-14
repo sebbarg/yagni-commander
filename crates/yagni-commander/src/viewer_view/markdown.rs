@@ -490,15 +490,13 @@ mod tests {
             let ImageSource::Custom(load) = source(url) else {
                 panic!("{url}: not a failing source");
             };
-            let cx = gpui_kit::TestAppContext::single();
-            let failed = cx.update(|cx| {
-                let window = cx
-                    .open_window(Default::default(), |_, cx| cx.new(|_| gpui_kit::Empty))
-                    .unwrap();
-                window
-                    .update(cx, |_, window, cx| matches!(load(window, cx), Some(Err(_))))
-                    .unwrap()
-            });
+            let mut cx = gpui_kit::TestAppContext::single();
+            let window = cx.add_window(|_, _| gpui_kit::Empty);
+            let failed = window
+                .update(&mut cx, |_, window, cx| {
+                    matches!(load(window, cx), Some(Err(_)))
+                })
+                .unwrap();
             assert!(failed, "{url}");
         }
     }

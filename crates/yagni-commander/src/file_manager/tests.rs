@@ -3025,7 +3025,7 @@ fn menu_labels_show_the_primary_keys(cx: &mut TestAppContext) {
     assert_eq!(key(&crate::actions::ZoomIn, cx).as_deref(), Some("ctrl-="));
     assert_eq!(key(&crate::actions::ZoomOut, cx).as_deref(), Some("ctrl--"));
     // The native macOS menu shows an action's first binding instead
-    // (gpui-pre-macos `platform.rs`, zed issue 23621).
+    // (gpui_platform_macos `platform.rs`, zed issue 23621).
     let first = |action: &dyn gpui_kit::Action, cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             cx.key_bindings()
@@ -4275,6 +4275,32 @@ mod menu_bar {
         // The items still run their actions.
         cx.simulate_keystrokes("down down down down down enter");
         assert_eq!(menu_open(cx), None);
+    }
+
+    /// The longest menu shows whole where it fits (gpui-component's own cap
+    /// is half the window), else it scrolls inside the window.
+    #[gpui_kit::test]
+    fn the_files_menu_uses_the_room_below_the_bar(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let (first, last) = ("kbd:f3", "kbd:alt-f4"); // View and Quit
+        cx.simulate_resize(gpui_kit::size(px(1000.0), px(800.0)));
+        cx.simulate_keystrokes("alt-f");
+        assert!(shown_in(cx, first, "menu-popup"));
+        assert!(shown_in(cx, last, "menu-popup"));
+        assert!(inside_window(cx, "menu-popup"));
+        cx.simulate_keystrokes("escape");
+
+        cx.simulate_resize(gpui_kit::size(px(1000.0), px(400.0)));
+        cx.simulate_keystrokes("alt-f");
+        assert!(shown_in(cx, first, "menu-popup"));
+        assert!(!shown_in(cx, last, "menu-popup"));
+        assert!(inside_window(cx, "menu-popup"));
+        let menu = bounds(cx, "menu-popup".into()).unwrap();
+        let title = bounds(cx, "menu-Files".into()).unwrap();
+        assert!(menu.top() >= title.bottom(), "{menu:?} covers {title:?}");
+        // Up from nothing selected goes to the last item.
+        cx.simulate_keystrokes("up");
+        assert!(shown_in(cx, last, "menu-popup"));
     }
 
     #[gpui_kit::test]

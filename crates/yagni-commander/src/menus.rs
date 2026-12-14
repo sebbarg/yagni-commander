@@ -4,10 +4,10 @@
 //! the same actions as the keys, so menus show the keys next to them.
 
 use gpui_kit::component::ActiveTheme;
-use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{
-    Action, App, Entity, FocusHandle, InteractiveElement, Menu, MenuItem, ParentElement, Styled,
-    Window, div, relative,
+    Action, App, Entity, FocusHandle, InteractiveElement, Menu, MenuItem, ParentElement, Pixels,
+    Styled, Window, div, relative,
 };
 use yagni_commander_core::{Commander, SortKey};
 
@@ -331,11 +331,13 @@ pub fn to_gpui(defs: &[MenuDef]) -> Vec<Menu> {
 }
 
 /// A drawn popup of `entries`. Its items dispatch to `action_context` (the
-/// file manager's focus), which also gets focus back when it closes. Used
+/// file manager's focus), which also gets focus back when it closes. It
+/// scrolls past `max_height`. Used
 /// by the Linux menu bar; meant for the right-click menu too.
 pub fn popup(
     entries: &[MenuEntry],
     action_context: FocusHandle,
+    max_height: Pixels,
     window: &mut Window,
     cx: &mut App,
 ) -> Entity<PopupMenu> {
@@ -343,31 +345,43 @@ pub fn popup(
     PopupMenu::build(window, cx, move |mut menu, _, _| {
         for entry in entries {
             menu = match entry {
-                // gpui-component draws no key for an element item: ours,
-                // in its key's look (muted, extra small).
+                // Our key text, in the look of gpui-component's (muted, extra
+                // small). The item carries a click handler instead of the
+                // action, or gpui-component draws the bound key beside ours
+                // (since 1.0); the handler does what it does for an action.
                 MenuEntry::Item {
                     label,
                     action,
                     checked: None,
                     keys: Some(keys),
-                } => menu.menu_element(action, move |_, cx| {
-                    div()
-                        .w_full()
-                        .flex()
-                        .gap_3()
-                        .items_center()
-                        .justify_between()
-                        .child(label)
-                        .child(
-                            div()
-                                .debug_selector(move || format!("menu-key-{keys}"))
-                                .flex_shrink_0()
-                                .text_xs()
-                                .line_height(relative(1.))
-                                .text_color(cx.theme().muted_foreground)
-                                .child(keys),
-                        )
-                }),
+                } => {
+                    let target = action_context.clone();
+                    let row = PopupMenuItem::element(move |_, cx| {
+                        div()
+                            .w_full()
+                            .flex()
+                            .gap_3()
+                            .items_center()
+                            .justify_between()
+                            .child(label)
+                            .child(
+                                div()
+                                    .debug_selector(move || format!("menu-key-{keys}"))
+                                    .flex_shrink_0()
+                                    .text_xs()
+                                    .line_height(relative(1.))
+                                    .text_color(cx.theme().muted_foreground)
+                                    .child(keys),
+                            )
+                    });
+                    menu.item(
+                        row.accessibility_label(label)
+                            .on_click(move |_, window, cx| {
+                                target.focus(window, cx);
+                                window.dispatch_action(action.boxed_clone(), cx);
+                            }),
+                    )
+                }
                 MenuEntry::Item {
                     label,
                     action,
@@ -383,7 +397,7 @@ pub fn popup(
                 MenuEntry::Separator => menu.separator(),
             };
         }
-        menu.action_context(action_context)
+        menu.max_h(max_height).action_context(action_context)
     })
 }
 
@@ -791,8 +805,9 @@ mod tests {
         }
     }
 
-    /// gpui's `key_to_native` (gpui-pre-macos `events.rs`) lacks Enter and
-    /// Tab, so `actions::hide_native_menu_keys` hides those items' keys in
+    /// gpui's `key_to_menu_equivalent` (gpui_platform_macos `events.rs`)
+    /// lacks Enter and Tab (fixed upstream by zed-industries/gpui#536, after
+    /// 0.3.0), so `actions::hide_native_menu_keys` hides those items' keys in
     /// the macOS menu. Fails once the gpui in `Cargo.lock` maps both: then
     /// remove the workaround (and this test), and the menu shows the keys.
     #[test]
@@ -800,10 +815,10 @@ mod tests {
         let lock = include_str!("../../../Cargo.lock");
         let version = lock
             .split("[[package]]")
-            .find(|p| p.contains("name = \"gpui-pre-macos\"\n"))
+            .find(|p| p.contains("name = \"gpui_platform_macos\"\n"))
             .and_then(|p| p.lines().find_map(|l| l.strip_prefix("version = ")))
             .map(|v| v.trim_matches('"').to_owned())
-            .expect("gpui-pre-macos in Cargo.lock");
+            .expect("gpui_platform_macos in Cargo.lock");
         let cargo_home = std::env::var_os("CARGO_HOME")
             .map(std::path::PathBuf::from)
             .or_else(|| {
@@ -817,24 +832,23 @@ mod tests {
             .map(|index| {
                 index
                     .path()
-                    .join(format!("gpui-pre-macos-{version}/src/events.rs"))
+                    .join(format!("gpui_platform_macos-{version}/src/events.rs"))
             })
             .find_map(|path| std::fs::read_to_string(path).ok());
         let Some(source) = source else {
             // Not unpacked (an offline or vendored build): nothing to check.
-            eprintln!("gpui-pre-macos {version} source not found; not checked");
+            eprintln!("gpui_platform_macos {version} source not found; not checked");
             return;
         };
-        // Renamed in 0.3.12.
-        let table = ["fn key_to_native", "fn key_to_menu_equivalent"]
-            .iter()
-            .find_map(|name| source.split(name).nth(1))
+        let table = source
+            .split("fn key_to_menu_equivalent")
+            .nth(1)
             .and_then(|rest| rest.split("_ =>").next())
-            .expect("the menu key table in gpui-pre-macos");
+            .expect("the menu key table in gpui_platform_macos");
         let maps = |key: &str| table.contains(&format!("\"{key}\" =>"));
         assert!(
             !(maps("enter") && maps("tab")),
-            "gpui-pre-macos {version} now shows Enter and Tab in the native menu: \
+            "gpui_platform_macos {version} now shows Enter and Tab in the native menu: \
              remove actions::hide_native_menu_keys, its tests and the SPEC note"
         );
     }

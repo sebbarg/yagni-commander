@@ -80,6 +80,8 @@ pub fn window_title(shown: &Path) -> String {
 /// it is opened for a search, whose match is in the file's text; a file with
 /// a grammar opens in source mode (also for a search: its rows are the
 /// text's).
+/// gpui opens the window after this returns: an error from here is the
+/// file's, and a window that fails to open shows a box of its own.
 pub fn open(
     path: PathBuf,
     shown: &Path,
@@ -96,13 +98,14 @@ pub fn open(
         app_id: Some(crate::windows::APP_ID.into()),
         ..Default::default()
     };
-    let (window, _) = gpui_kit::open_window(options, cx, |window, cx| {
+    let title = window_title(shown);
+    let opening = gpui_kit::open_window(options, cx, move |window, cx| {
         cx.new(|cx| {
             let markdown = search.is_none() && markdown::is_markdown_name(&path);
             let picture = search.is_none() && is_picture_name(&path);
             let mut view = ViewerView::new(path, source, temp, window, cx);
             view.album = album;
-            window.set_window_title(&window_title(shown));
+            window.set_window_title(&title);
             // Over the limits a mode isn't taken, quietly: nobody asked.
             if picture {
                 view.show_picture(window, cx);
@@ -114,9 +117,21 @@ pub fn open(
             }
             view
         })
+    });
+    let asked_from = cx.active_window();
+    cx.spawn(async move |cx| match opening.await {
+        Ok((window, _)) => cx.update(|cx| crate::windows::maximize_late(window, bounds, cx)),
+        Err(e) => {
+            log::error!("cannot open a viewer window: {e:#}");
+            if let Some(from) = asked_from {
+                let _ = from.update(cx, |_, window, cx| {
+                    let back = window.focused(cx);
+                    show_error("Cannot view file", e.to_string(), back, window, cx);
+                });
+            }
+        }
     })
-    .map_err(io::Error::other)?;
-    crate::windows::maximize_late(window, bounds, cx);
+    .detach();
     Ok(())
 }
 

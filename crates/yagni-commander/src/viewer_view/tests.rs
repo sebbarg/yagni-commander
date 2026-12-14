@@ -45,6 +45,7 @@ fn view(
     std::fs::write(&path, text).unwrap();
     cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
         .unwrap();
+    cx.run_until_parked();
     let window = *cx.windows().last().unwrap();
     let viewer = viewer_in(window, cx).expect("a viewer window");
     let vcx = VisualTestContext::from_window(window, cx);
@@ -131,6 +132,7 @@ fn the_next_viewer_opens_in_the_last_wrap_mode(cx: &mut TestAppContext) {
         let path = tmp.path().join("file.txt");
         cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         (viewer, VisualTestContext::from_window(window, cx))
@@ -666,6 +668,7 @@ mod search {
         std::fs::write(&path, b"Two two\n").unwrap();
         cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let other = viewer_in(window, cx).unwrap();
         let mut ocx = VisualTestContext::from_window(window, cx);
@@ -738,6 +741,7 @@ mod search {
         std::fs::write(&path, format!("{}abcdef\n", "x".repeat(cols - 3))).unwrap();
         cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         let mut cx = VisualTestContext::from_window(window, cx);
@@ -771,6 +775,7 @@ mod search {
             )
         })
         .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         let mut vcx = VisualTestContext::from_window(window, cx);
@@ -900,6 +905,7 @@ mod ascii {
         std::fs::write(&path, bytes).unwrap();
         cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         (tmp, viewer, VisualTestContext::from_window(window, cx))
@@ -1379,6 +1385,7 @@ mod zoom {
         let path = tmp.path().join("file.txt");
         cx.update(|_, cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let second = viewer_in(window, &mut cx).unwrap();
         let second_cx = VisualTestContext::from_window(window, &cx);
@@ -1500,6 +1507,7 @@ mod edit {
             )
         })
         .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let mut cx = VisualTestContext::from_window(window, cx);
         set_editor(&recording_editor(&out), &mut cx);
@@ -1799,6 +1807,7 @@ Last paragraph.
         std::fs::write(&path, bytes).unwrap();
         cx.update(|cx| open(path.clone(), &path, main_bounds(), None, search, None, cx))
             .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         (tmp, viewer, VisualTestContext::from_window(window, cx))
@@ -2204,6 +2213,7 @@ mod help {
         std::fs::write(&path, b"x\n").unwrap();
         cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
             .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let mut vcx = VisualTestContext::from_window(window, cx);
         let status = bounds_of(&mut vcx, "viewer-status");
@@ -2544,6 +2554,7 @@ mod reload {
             )
         })
         .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         let mut cx = VisualTestContext::from_window(window, cx);
@@ -2582,6 +2593,7 @@ mod image_mode {
         std::fs::write(&path, bytes).unwrap();
         cx.update(|cx| open(path.clone(), &path, main_bounds(), None, search, None, cx))
             .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         (tmp, viewer, VisualTestContext::from_window(window, cx))
@@ -2955,6 +2967,7 @@ mod image_mode {
         let album = Album::new(paths, at);
         cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, album, cx))
             .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         (tmp, viewer, VisualTestContext::from_window(window, cx))
@@ -3254,6 +3267,7 @@ mod source_mode {
         std::fs::write(&path, bytes).unwrap();
         cx.update(|cx| open(path.clone(), &path, main_bounds(), None, search, None, cx))
             .unwrap();
+        cx.run_until_parked();
         let window = *cx.windows().last().unwrap();
         let viewer = viewer_in(window, cx).unwrap();
         (tmp, viewer, VisualTestContext::from_window(window, cx))
@@ -3484,6 +3498,7 @@ mod source_mode {
             std::fs::write(&path, bytes).unwrap();
             cx.update(|cx| open(path.clone(), &path, main_bounds(), None, None, None, cx))
                 .unwrap();
+            cx.run_until_parked();
             let window = *cx.windows().last().unwrap();
             let viewer = viewer_in(window, cx).unwrap();
             (viewer, VisualTestContext::from_window(window, cx))

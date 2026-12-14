@@ -17,8 +17,9 @@ use gpui_kit::{
 };
 
 use crate::menus::{MenuDef, TITLES, letter, popup};
+use crate::scroll_area::POPUP_MARGIN;
 use crate::theme::Theme;
-use crate::zoom::rems_from_px;
+use crate::zoom::{Zoom, rems_from_px, scaled};
 
 const HEIGHT: f32 = 24.0;
 
@@ -84,7 +85,18 @@ impl MenuBar {
         let Some(def) = self.menus.get(index) else {
             return;
         };
-        let popup = popup(&def.entries, self.action_context.clone(), window, cx);
+        // The room below the bar: a longer menu scrolls (gpui-component's own
+        // cap is half the window). The menu hangs less than a bar's height
+        // below the bar.
+        let bar = px(scaled(HEIGHT, Zoom::get(cx).ui));
+        let room = window.viewport_size().height - bar * 2.0 - px(POPUP_MARGIN);
+        let popup = popup(
+            &def.entries,
+            self.action_context.clone(),
+            room.max(px(0.0)),
+            window,
+            cx,
+        );
         // The popup closes itself after an item or Escape, and has already
         // moved focus back (or into a dialog the item opened).
         let dismissed = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, _, cx| {
@@ -207,13 +219,15 @@ impl Render for MenuBar {
                 }))
                 .when_some(popup, |d, popup| {
                     d.child(deferred(
-                        anchored().snap_to_window_with_margin(px(8.0)).child(
-                            div()
-                                .debug_selector(|| "menu-popup".into())
-                                .occlude()
-                                .mt(rems_from_px(HEIGHT))
-                                .child(popup),
-                        ),
+                        anchored()
+                            .snap_to_window_with_margin(px(POPUP_MARGIN))
+                            .child(
+                                div()
+                                    .debug_selector(|| "menu-popup".into())
+                                    .occlude()
+                                    .mt(rems_from_px(HEIGHT))
+                                    .child(popup),
+                            ),
                     ))
                 })
         });

@@ -11,6 +11,7 @@ mod fonts;
 mod hotlist_dialog;
 mod hotlist_popup;
 mod info_dialog;
+mod logging;
 mod menu_bar;
 mod menus;
 mod mounts_popup;
@@ -49,12 +50,7 @@ fn main() {
     if let Some(code) = yagni_commander_core::shell_path::run_helper() {
         std::process::exit(code);
     }
-    // gpui's macOS text system warns about every duplicate face in the system
-    // font family (harmless: it skips them), once per font key loaded.
-    env_logger::Builder::from_env(
-        env_logger::Env::default().default_filter_or("warn,gpui_macos::text_system=error"),
-    )
-    .init();
+    logging::init();
 
     // Apps started from Finder get a minimal environment, and a Linux
     // session often lacks what the shell profile sets: ask the login shell,
@@ -171,7 +167,7 @@ fn main() {
                     ..Default::default()
                 };
                 // Wraps the view in gpui-kit's Root, which hosts dialogs and notifications.
-                let (main_window, _) = gpui_kit::open_window(options, cx, |window, cx| {
+                let opening = gpui_kit::open_window(options, cx, |window, cx| {
                     cx.new(|cx| {
                         let mut view = FileManager::new(commander, notice, window, cx);
                         view.temp_dir = temp_path;
@@ -183,11 +179,16 @@ fn main() {
                         }
                         view
                     })
+                });
+                cx.spawn(async move |cx| {
+                    let (main_window, _) = opening.await.expect("failed to open window");
+                    cx.update(|cx| {
+                        windows::maximize_late(main_window, bounds, cx);
+                        windows::close_all_when_main_closes(main_window, cx).detach();
+                        cx.activate(true);
+                    });
                 })
-                .expect("failed to open window");
-                windows::maximize_late(main_window, bounds, cx);
-                windows::close_all_when_main_closes(main_window, cx).detach();
-                cx.activate(true);
+                .detach();
             });
         });
 }
