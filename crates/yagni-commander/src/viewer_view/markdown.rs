@@ -349,7 +349,7 @@ impl Markdown {
 }
 
 /// Headings as multiples of the body text, which follows the viewer's zoom
-/// (GitHub's sizes). gpui-base's own are fixed: the same multiples of 14 px.
+/// (GitHub's sizes; gpui-base's own are a little smaller).
 const HEADING_SCALE: [f32; 6] = [2.0, 1.5, 1.25, 1.0, 0.875, 0.85];
 
 fn heading_scale(level: u8) -> f32 {

@@ -160,36 +160,34 @@ fn main() {
             .detach();
 
             let commander = cx.new(|_| commander);
-            windows::when_displays_known(cx, move |cx| {
-                let bounds = cx.global::<AppState>().initial_bounds(cx);
-                let options = WindowOptions {
-                    window_bounds: Some(bounds),
-                    app_id: Some(windows::APP_ID.into()),
-                    ..Default::default()
-                };
-                // Wraps the view in gpui-kit's Root, which hosts dialogs and notifications.
-                let opening = gpui_kit::open_window(options, cx, |window, cx| {
-                    cx.new(|cx| {
-                        let mut view = FileManager::new(commander, notice, window, cx);
-                        view.temp_dir = temp_path;
-                        view.check_at_start(cx);
-                        if let Some((server, questions)) = questions {
-                            view.ask_from(questions, window, cx);
-                            // Kept for the app's life: it owns the socket.
-                            cx.set_global(AskpassServer(server));
-                        }
-                        view
-                    })
-                });
-                cx.spawn(async move |cx| {
-                    let (main_window, _) = opening.await.expect("failed to open window");
-                    cx.update(|cx| {
-                        windows::maximize_late(main_window, bounds, cx);
-                        windows::close_all_when_main_closes(main_window, cx).detach();
-                        cx.activate(true);
-                    });
+            let bounds = cx.global::<AppState>().initial_bounds(cx);
+            let options = WindowOptions {
+                window_bounds: Some(bounds),
+                app_id: Some(windows::APP_ID.into()),
+                ..Default::default()
+            };
+            // Wraps the view in gpui-kit's Root, which hosts dialogs and notifications.
+            let opening = gpui_kit::open_window(options, cx, |window, cx| {
+                cx.new(|cx| {
+                    let mut view = FileManager::new(commander, notice, window, cx);
+                    view.temp_dir = temp_path;
+                    view.check_at_start(cx);
+                    if let Some((server, questions)) = questions {
+                        view.ask_from(questions, window, cx);
+                        // Kept for the app's life: it owns the socket.
+                        cx.set_global(AskpassServer(server));
+                    }
+                    view
                 })
-                .detach();
             });
+            cx.spawn(async move |cx| {
+                let (main_window, _) = opening.await.expect("failed to open window");
+                cx.update(|cx| {
+                    windows::maximize_late(main_window, bounds, cx);
+                    windows::close_all_when_main_closes(main_window, cx).detach();
+                    cx.activate(true);
+                });
+            })
+            .detach();
         });
 }

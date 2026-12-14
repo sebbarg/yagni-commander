@@ -976,29 +976,25 @@ pub(crate) fn text_field(state: &gpui_kit::Entity<InputState>) -> Input {
     Input::new(state).py(crate::zoom::rems_from_px(5.0))
 }
 
-/// A [`text_field`] at the top or bottom of a dialog body. The body clips
-/// its children and has no vertical padding, and gpui-component draws the
-/// focus ring 3 px outside the field, so the field needs room above and
-/// below or the ring is cut off.
+/// A prompt's [`text_field`], named for the tests.
 pub(crate) fn dialog_field(state: &gpui_kit::Entity<InputState>) -> gpui_kit::Div {
     dialog_input(text_field(state))
 }
 
 /// [`dialog_field`] around a field already built, for one with options.
 pub(crate) fn dialog_input(field: Input) -> gpui_kit::Div {
-    use gpui_kit::{InteractiveElement, ParentElement, Styled};
+    use gpui_kit::{InteractiveElement, ParentElement};
     gpui_kit::div()
         .debug_selector(|| "prompt-field".into())
-        .py(crate::zoom::rems_from_px(4.0))
         .child(field)
 }
 
-/// A [`dialog_field`] for a password: the text is masked (set
+/// A [`dialog_field`] for a password, below the question it answers: the text is masked (set
 /// `InputState::masked(true)` on the state) and a button shows or hides it.
 pub(crate) fn dialog_password_field(state: &gpui_kit::Entity<InputState>) -> gpui_kit::Div {
     use gpui_kit::{ParentElement, Styled};
     gpui_kit::div()
-        .py(crate::zoom::rems_from_px(4.0))
+        .pt(crate::zoom::rems_from_px(4.0))
         .child(text_field(state).mask_toggle())
 }
 

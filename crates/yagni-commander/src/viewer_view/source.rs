@@ -22,46 +22,13 @@ use super::ViewerView;
 use crate::file_manager::commands::{OPENER_POLL, show_message};
 use crate::theme::{Colors, Theme};
 
-/// Highlight queries in place of gpui-component's: C#, Protocol Buffers and
-/// Swift have none there (these are each grammar's own crate's), and its
-/// Kotlin one doesn't compile against the grammar it ships, so it colored
-/// nothing (ours leaves out the nodes the grammar lacks). Sources in
-/// THIRD-PARTY-NOTICES.md; `every_language_colors_its_sample` checks them.
-const QUERIES: [(&str, &str); 4] = [
-    (
-        "csharp",
-        include_str!("../../assets/queries/csharp-highlights.scm"),
-    ),
-    (
-        "kotlin",
-        include_str!("../../assets/queries/kotlin-highlights.scm"),
-    ),
-    (
-        "proto",
-        include_str!("../../assets/queries/proto-highlights.scm"),
-    ),
-    (
-        "swift",
-        include_str!("../../assets/queries/swift-highlights.scm"),
-    ),
-];
-
-/// JSX's tags and attributes (tree-sitter-javascript's own JSX query), for
-/// the grammars that parse JSX.
+/// JSX's tags and attributes (tree-sitter-javascript's own JSX query), which
+/// gpui-component leaves out of JavaScript's query (its TSX one has them).
 const JSX: &str = include_str!("../../assets/queries/jsx-highlights.scm");
 
-/// Highlight queries built on another language's: (language, patterns of its
-/// own, the language whose query follows them). Upstream these extend
-/// another grammar's query (C++ C's, TSX TypeScript's, JSX JavaScript's),
-/// but gpui-component registers C++ and TSX with the extension alone (no
-/// strings, comments or functions) and JavaScript and TSX without JSX. Ours
-/// come first, since the first pattern wins on a node two of them capture.
-/// `None`: the language's own query in gpui-component.
-const LAYERED: [(&str, Option<&str>, &str); 3] = [
-    ("cpp", None, "c"),
-    ("javascript", Some(JSX), "javascript"),
-    ("tsx", Some(JSX), "typescript"),
-];
+/// gpui-component gives ERB the EJS injections, so its code was parsed as
+/// JavaScript; this is the grammar's own ERB query (Ruby).
+const ERB_INJECTIONS: &str = include_str!("../../assets/queries/erb-injections.scm");
 
 /// Puts our queries in the registry, once, before the first parse.
 fn register_queries() {
@@ -101,35 +68,13 @@ fn register_queries_now() {
     for (name, config) in extra_grammars() {
         registry.register(name, &config);
     }
-    for (name, query) in QUERIES {
-        if let Some(mut config) = registry.language(name) {
-            config.highlights = query.into();
-            registry.register(name, &config);
-        }
+    if let Some(mut config) = registry.language("javascript") {
+        // Ours first: the first pattern wins on a node two of them capture.
+        config.highlights = format!("{JSX}\n{}", config.highlights).into();
+        registry.register("javascript", &config);
     }
-    // Read every base before changing any (JavaScript is its own base).
-    let layered: Vec<_> = LAYERED
-        .iter()
-        .filter_map(|&(name, own, base)| {
-            let config = registry.language(name)?;
-            let base = registry.language(base)?;
-            let own = own.map_or_else(|| config.highlights.to_string(), str::to_string);
-            Some((name, config, own + "\n" + &base.highlights, base.injections))
-        })
-        .collect();
-    for (name, mut config, highlights, injections) in layered {
-        config.highlights = highlights.into();
-        if config.injections.is_empty() {
-            // TSX: TypeScript's (CSS, HTML, SQL and GraphQL in template
-            // strings, JSDoc in comments).
-            config.injections = injections;
-        }
-        registry.register(name, &config);
-    }
-    // gpui-component gives ERB the EJS injections, so its code was parsed
-    // as JavaScript; this is the grammar's own ERB query (Ruby).
     if let Some(mut config) = registry.language("erb") {
-        config.injections = include_str!("../../assets/queries/erb-injections.scm").into();
+        config.injections = ERB_INJECTIONS.into();
         registry.register("erb", &config);
     }
 }
@@ -521,7 +466,7 @@ mod tests {
     /// strings, keywords and JSX, JavaScript's JSX, and ERB's Ruby (`end`
     /// means nothing in JavaScript, which ERB was parsed as).
     #[test]
-    fn layered_queries_color_what_they_lacked() {
+    fn queries_color_what_they_once_lacked() {
         register_queries();
         let colors = Theme::builtin("gruvbox-dark").unwrap().colors;
         let palette = Palette(colors.clone());

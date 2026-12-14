@@ -41,6 +41,9 @@ const PAGE_ROWS: usize = 10;
 const LIST_HEIGHT: f32 = 240.0;
 /// The least the list shrinks to in a short window (about three rows).
 const LIST_MIN_HEIGHT: f32 = 80.0;
+/// What gpui-component leaves below a dialog body's content, for the focus
+/// ring of a control there (px, not zoomed).
+const BODY_END: f32 = 3.0;
 /// Width of the dialog at its smallest.
 pub const MIN_WIDTH: f32 = 680.0;
 /// The option boxes, in their tab order; indices below.
@@ -984,7 +987,8 @@ impl Render for FindDialog {
         let follow = canvas(
             // The view's own bounds against the dialog body's clip.
             move |bounds, window, cx| {
-                let overflow = bounds.bottom() - window.content_mask().bounds.bottom();
+                let end = bounds.bottom() + px(BODY_END);
+                let overflow = end - window.content_mask().bounds.bottom();
                 let _ = fitted.update(cx, |v, cx| v.fit_to(overflow, cx));
             },
             move |_, _, window, _| {
@@ -1042,8 +1046,6 @@ impl Render for FindDialog {
             .flex()
             .flex_col()
             .gap(crate::zoom::rems_from_px(8.0))
-            // Room for the first field's focus ring (the body clips).
-            .pt(crate::zoom::rems_from_px(4.0))
             .child(follow)
             // Each case box sits by what it applies to: names here, the
             // text's options under its field.

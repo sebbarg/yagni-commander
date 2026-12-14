@@ -7490,6 +7490,11 @@ mod find_files {
         settle(cx);
         let tall = cx.debug_bounds("find-list").unwrap().size.height;
         assert_eq!(tall, px(240.0), "nothing given up while it fits");
+        let gap = |cx: &mut VisualTestContext| {
+            let status = cx.debug_bounds("find-status").unwrap();
+            cx.debug_bounds("button-Search").unwrap().top() - status.bottom()
+        };
+        let room = gap(cx);
         cx.simulate_resize(gpui_kit::size(px(1000.0), px(560.0)));
         settle(cx);
         let list = cx.debug_bounds("find-list").unwrap();
@@ -7497,6 +7502,8 @@ mod find_files {
         let button = cx.debug_bounds("button-Search").unwrap();
         assert!(list.size.height < tall, "{list:?}");
         assert!(status.bottom() <= button.top(), "{status:?} {button:?}");
+        // All of the overflow, or the dialog scrolls by the rest.
+        assert!((gap(cx) - room).abs() < px(1.0), "{:?} {room:?}", gap(cx));
         // Taller again: the list gets its height back.
         cx.simulate_resize(gpui_kit::size(px(1000.0), px(1000.0)));
         settle(cx);
