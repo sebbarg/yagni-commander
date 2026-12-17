@@ -99,6 +99,9 @@ actions!(
         Reload,
         ToggleHidden,
         CancelSearch,
+        /// Right/Left while a quick search is open: the next or previous match.
+        SearchNext,
+        SearchPrev,
         View,
         Quit,
         SortByName,
@@ -543,6 +546,8 @@ pub fn bind_keys_for(cx: &mut App, mac: bool) {
             KeyBinding::new("ctrl-,", OpenSettings, context),
             KeyBinding::new("ctrl-shift-p", CommandPalette, context),
             KeyBinding::new("escape", CancelSearch, context),
+            KeyBinding::new("right", SearchNext, context),
+            KeyBinding::new("left", SearchPrev, context),
         ],
     );
     // Everywhere: the main window, its dialogs and the viewers.

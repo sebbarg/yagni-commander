@@ -389,6 +389,42 @@ fn up_and_down_end_the_search_and_move_from_the_match(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn right_and_left_step_through_search_matches(cx: &mut TestAppContext) {
+    let (tmp, commander, cx) = open(cx);
+    std::fs::create_dir(tmp.path().join("bb")).unwrap();
+    std::fs::write(tmp.path().join("b.txt"), b"").unwrap();
+    // .., a, b, bb, b.txt, f
+    cx.simulate_keystrokes("ctrl-r right left");
+    assert_eq!(cursor(&commander, Side::Left, cx), 0, "no search: nothing");
+    cx.simulate_keystrokes("b");
+    assert_eq!(cursor(&commander, Side::Left, cx), 2);
+    cx.simulate_keystrokes("right");
+    assert_eq!(cursor(&commander, Side::Left, cx), 3, "the folder bb");
+    cx.simulate_keystrokes("right");
+    assert_eq!(cursor(&commander, Side::Left, cx), 4, "on to the file");
+    cx.simulate_keystrokes("right");
+    assert_eq!(cursor(&commander, Side::Left, cx), 2, "wraps");
+    cx.simulate_keystrokes("left");
+    assert_eq!(cursor(&commander, Side::Left, cx), 4, "wraps back");
+    assert_eq!(
+        search(&commander, cx).as_deref(),
+        Some("b"),
+        "the search stays open"
+    );
+    cx.simulate_keystrokes("b right");
+    assert_eq!(cursor(&commander, Side::Left, cx), 3, "only bb matches bb");
+    cx.simulate_keystrokes("down");
+    assert_eq!(search(&commander, cx), None, "Down still ends it");
+    assert_eq!(cursor(&commander, Side::Left, cx), 4);
+}
+
+#[test]
+fn the_hint_shows_the_search_keys_while_searching() {
+    assert!(super::hint_text(false).starts_with("Tab switch"));
+    assert!(super::hint_text(true).starts_with("←→ previous/next match"));
+}
+
+#[gpui_kit::test]
 fn backspace_shortens_the_search_before_going_up(cx: &mut TestAppContext) {
     let (tmp, commander, cx) = open(cx);
     cx.simulate_keystrokes("down enter");

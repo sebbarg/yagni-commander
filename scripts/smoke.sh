@@ -177,6 +177,18 @@ typed no
 shot 02-quick-search
 keys Escape
 
+echo "Right and Left step through the quick search's matches"
+clipboard() { [[ $(xclip -o -selection clipboard) == "$1" ]]; }
+typed m
+keys Right
+shot 02e-quick-search-next
+keys Escape ctrl+shift+c
+check "Right went from the folder many to movable.txt" clipboard movable.txt
+typed m
+keys Left Left
+keys Escape ctrl+shift+c
+check "Left wrapped round and back to many" clipboard many
+
 echo "Shift-Down toggles the entries it leaves, Shift-Up toggles them back"
 keys Home Down shift+Down shift+Down
 shot 02a-shift-select
@@ -325,7 +337,6 @@ else
 fi
 
 echo "Ctrl-Shift-C copies the name under the cursor, Ctrl-Alt-C the folder holding it"
-clipboard() { [[ $(xclip -o -selection clipboard) == "$1" ]]; }
 typed notes
 keys Escape ctrl+shift+c
 check "Ctrl-Shift-C copied the name" clipboard notes.txt

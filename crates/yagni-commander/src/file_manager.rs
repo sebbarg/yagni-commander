@@ -41,12 +41,12 @@ use crate::actions::{
     DirectoryHotlist, Edit, EditNewFile, EditSshConfig, Extract, FILE_MANAGER_CONTEXT, FindFiles,
     FolderHistory, Forward, GoToConfig, GoToLog, GoUp, InvertSelection, MakeDirectory, MenuAlt,
     MountsLeft, MountsRight, Move, NewTab, NextTab, OpenMenu, OpenSettings, OpenTerminal, OpenWith,
-    Pack, PageDown, PageUp, PasteFiles, PrevTab, PushSharedClipboard, Reload, Rename, SelectAll,
-    SelectDown, SelectEnd, SelectGroup, SelectHome, SelectPageDown, SelectPageUp,
-    SelectSameExtension, SelectUp, SharedClipboard, ShowProperties, SortByModified, SortByName,
-    SortByOwner, SortByPermissions, SortBySize, SwapPanels, SwitchPanel, SyncOtherPanel,
-    ToggleAndDown, ToggleHidden, ToggleMenu, ToggleSelection, Trash, UserCommands, View, ZoomIn,
-    ZoomOut, ZoomReset,
+    Pack, PageDown, PageUp, PasteFiles, PrevTab, PushSharedClipboard, Reload, Rename, SearchNext,
+    SearchPrev, SelectAll, SelectDown, SelectEnd, SelectGroup, SelectHome, SelectPageDown,
+    SelectPageUp, SelectSameExtension, SelectUp, SharedClipboard, ShowProperties, SortByModified,
+    SortByName, SortByOwner, SortByPermissions, SortBySize, SwapPanels, SwitchPanel,
+    SyncOtherPanel, ToggleAndDown, ToggleHidden, ToggleMenu, ToggleSelection, Trash, UserCommands,
+    View, ZoomIn, ZoomOut, ZoomReset,
 };
 use crate::app_state::AppState;
 use crate::config_state::CurrentConfig;
@@ -84,6 +84,15 @@ pub fn execute(commander: &Entity<Commander>, command: Command, cx: &mut App) {
 fn window_title(commander: &Commander) -> String {
     let path = commander.panel(commander.active()).path();
     format!("{} - yagni-commander", path.display())
+}
+
+/// The status line's key hint: the quick search's keys while its box is open.
+fn hint_text(searching: bool) -> &'static str {
+    if searching {
+        "←→ previous/next match · Enter open · Escape close"
+    } else {
+        "Tab switch · ↑↓ move · Enter open · Backspace up"
+    }
 }
 
 /// The open mounts dropdown and the side it belongs to.
@@ -1019,6 +1028,16 @@ impl FileManager {
         }
     }
 
+    /// Right/Left: the next or previous quick search match. Nothing without
+    /// an open search.
+    fn search_step(&mut self, forward: bool, cx: &mut Context<Self>) {
+        self.commander.update(cx, |commander, cx| {
+            if commander.search_step(forward) {
+                cx.notify();
+            }
+        });
+    }
+
     /// Escape: closes the quick search box, else stops loading the active
     /// panel (see `Commander::cancel_load`), else stops counting folder
     /// sizes, else forgets the files Ctrl-C or Ctrl-X took.
@@ -1199,7 +1218,7 @@ impl Render for FileManager {
                     .id("status-hint")
                     .debug_selector(|| "status-hint".into())
                     .text_color(colors.text_secondary)
-                    .child("Tab switch · ↑↓ move · Enter open · Backspace up"),
+                    .child(hint_text(self.commander.read(cx).search().is_some())),
             },
         };
 
@@ -1219,6 +1238,8 @@ impl Render for FileManager {
                 cx.listener(|this, _: &CursorDown, _, cx| this.execute(Command::CursorDown, cx)),
             )
             .on_action(cx.listener(|this, _: &CancelSearch, _, cx| this.escape(cx)))
+            .on_action(cx.listener(|this, _: &SearchNext, _, cx| this.search_step(true, cx)))
+            .on_action(cx.listener(|this, _: &SearchPrev, _, cx| this.search_step(false, cx)))
             .on_action(
                 cx.listener(|this, _: &CursorHome, _, cx| this.execute(Command::CursorHome, cx)),
             )

@@ -787,6 +787,8 @@ mod tests {
             ToggleAndDown::name_for_type(),
             SwitchPanel::name_for_type(),
             CancelSearch::name_for_type(),
+            SearchNext::name_for_type(),
+            SearchPrev::name_for_type(),
             // The menu bar's own keys (Linux).
             ToggleMenu::name_for_type(),
             MenuAlt::name_for_type(),
