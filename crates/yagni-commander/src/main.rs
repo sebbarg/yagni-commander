@@ -2,6 +2,7 @@ mod actions;
 mod app_state;
 mod button_row;
 mod columns;
+mod command_palette;
 mod config_state;
 mod connect_dialog;
 mod dropdown;

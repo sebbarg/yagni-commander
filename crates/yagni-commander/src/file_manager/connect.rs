@@ -18,11 +18,7 @@ impl FileManager {
             return;
         }
         self.end_search(cx);
-        let home = self
-            .ssh_home
-            .clone()
-            .unwrap_or_else(|| self.commander.read(cx).home().to_path_buf());
-        let hosts = yagni_commander_core::ssh_config::hosts(&home);
+        let hosts = yagni_commander_core::ssh_config::hosts(&self.ssh_home(cx));
         let view = cx.new(|cx| ConnectDialog::new(hosts, window, cx));
         self.connect_dialog = Some(view.clone());
         let me: WeakEntity<FileManager> = cx.entity().downgrade();
@@ -84,20 +80,13 @@ impl FileManager {
         // Edit: the config in the editor (made if missing). The dialog
         // closes; Ctrl-F again reads the edited file.
         let edit_button: OnPress = Rc::new({
-            let (cancel, home, focus) = (cancel.clone(), home.clone(), focus.clone());
+            let (cancel, me) = (cancel.clone(), me.clone());
             move |window, cx| {
                 cancel(window, cx);
                 window.close_dialog(cx);
-                let (home, focus) = (home.clone(), focus.clone());
+                let me = me.clone();
                 window.defer(cx, move |window, cx| {
-                    let Some(editor) = configured_editor(Some(focus.clone()), window, cx) else {
-                        return;
-                    };
-                    let opened = ssh_config::ensure_config(&home)
-                        .and_then(|path| launch::open_in_editor(&editor, &path));
-                    if let Err(e) = opened {
-                        show_error("Cannot open editor", e.to_string(), Some(focus), window, cx);
-                    }
+                    let _ = me.update(cx, |fm, cx| fm.edit_ssh_config(window, cx));
                 });
             }
         });
@@ -128,5 +117,26 @@ impl FileManager {
                     true
                 })
         });
+    }
+
+    /// The home folder whose `.ssh/config` the Connect dialog reads.
+    fn ssh_home(&self, cx: &App) -> std::path::PathBuf {
+        self.ssh_home
+            .clone()
+            .unwrap_or_else(|| self.commander.read(cx).home().to_path_buf())
+    }
+
+    /// The Connect dialog's Edit button, and the command palette's SFTP:
+    /// Edit ~/.ssh/config: the config in the editor, made (0600) if missing.
+    pub(crate) fn edit_ssh_config(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = self.focus.clone();
+        let Some(editor) = configured_editor(Some(focus.clone()), window, cx) else {
+            return;
+        };
+        let opened = ssh_config::ensure_config(&self.ssh_home(cx))
+            .and_then(|path| launch::open_in_editor(&editor, &path));
+        if let Err(e) = opened {
+            show_error("Cannot open editor", e.to_string(), Some(focus), window, cx);
+        }
     }
 }

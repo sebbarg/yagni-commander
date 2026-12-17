@@ -13,6 +13,7 @@ pub mod file_ops;
 pub mod find;
 mod format;
 mod fs_ops;
+pub mod fuzzy;
 pub mod git;
 pub mod history;
 pub mod hotlist;

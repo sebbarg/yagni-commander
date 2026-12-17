@@ -4227,8 +4227,9 @@ mod menu_bar {
         assert_eq!(menu_open(cx), Some(0));
         cx.simulate_keystrokes("right right");
         assert_eq!(menu_open(cx), Some(2));
-        // Commands > Swap panels: Down selects the first item, Down again the second.
-        cx.simulate_keystrokes("down down enter");
+        // Commands > Swap panels: Down selects the first item, the third
+        // after two more.
+        cx.simulate_keystrokes("down down down enter");
         assert_eq!(menu_open(cx), None);
         // Both panels show the same folder, so the swap shows in the cursors.
         assert_eq!(cursor(&commander, Side::Right, cx), 1);
@@ -5030,7 +5031,7 @@ mod hotlist {
 
     /// A config with entries &Alpha -> a and &Beta -> b (in the test
     /// folder), plus `extra` entries as (name, path).
-    fn use_hotlist(
+    pub(super) fn use_hotlist(
         tmp: &tempfile::TempDir,
         cfg: &tempfile::TempDir,
         extra: &[(&str, &str)],
@@ -5369,8 +5370,8 @@ mod hotlist {
         let cfg = tempfile::tempdir().unwrap();
         use_hotlist(&tmp, &cfg, &[], cx);
         activate(cx);
-        // Commands > Directory hotlist, the fourth item.
-        cx.simulate_keystrokes("f10 right right down down down down enter");
+        // Commands > Directory hotlist, the fifth item.
+        cx.simulate_keystrokes("f10 right right down down down down down enter");
         assert!(hotlist_open(cx), "the closing menu leaves it open");
         cx.simulate_keystrokes("b");
         assert!(!hotlist_open(cx));
@@ -5409,7 +5410,9 @@ mod hotlist {
         assert!(hotlist_open(cx));
     }
 
-    fn saved_hotlist(cfg: &std::path::Path) -> Vec<yagni_commander_core::config::HotlistEntry> {
+    pub(super) fn saved_hotlist(
+        cfg: &std::path::Path,
+    ) -> Vec<yagni_commander_core::config::HotlistEntry> {
         let text = std::fs::read_to_string(cfg).unwrap();
         toml::from_str::<yagni_commander_core::Config>(&text)
             .unwrap()
@@ -9972,6 +9975,284 @@ mod remote_folders {
         let at = cx.debug_bounds("status-error").expect("drawn").center();
         cx.simulate_click(at, gpui_kit::Modifiers::none());
         assert_eq!(clipboard_text(cx).as_deref(), Some(error.as_str()));
+    }
+}
+
+mod command_palette {
+    use super::tab_order::{assert_focus, assert_order};
+    use super::*;
+
+    fn palette(cx: &mut VisualTestContext) -> Entity<crate::command_palette::Palette> {
+        let view = file_manager(cx).read_with(cx, |this, _| this.palette.clone());
+        view.expect("the palette is open")
+    }
+
+    fn texts(cx: &mut VisualTestContext) -> Vec<String> {
+        palette(cx).read_with(cx, |p, _| p.texts().into_iter().map(Into::into).collect())
+    }
+
+    fn key_of(cx: &mut VisualTestContext, text: &str) -> Option<String> {
+        palette(cx).read_with(cx, |p, _| {
+            let ix = p.texts().iter().position(|t| *t == text);
+            let ix = ix.unwrap_or_else(|| panic!("{text} not listed"));
+            p.keys()[ix].map(Into::into)
+        })
+    }
+
+    fn panels_focused(cx: &mut VisualTestContext) -> bool {
+        file_manager(cx).update_in(cx, |this, window, _| this.focus.is_focused(window))
+    }
+
+    fn open_palette(cx: &mut VisualTestContext) {
+        cx.simulate_keystrokes("ctrl-shift-p");
+        cx.run_until_parked();
+        assert!(dialog_open(cx));
+    }
+
+    #[gpui_kit::test]
+    fn ctrl_shift_p_lists_every_command_with_its_key(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        open_palette(cx);
+        let texts = texts(cx);
+        assert_eq!(texts[0], "Files: View", "menu order");
+        assert_eq!(texts.last().unwrap(), "Theme: Next theme", "its own last");
+        assert!(
+            !texts.iter().any(|t| t.contains("Command palette")),
+            "not itself"
+        );
+        assert!(cx.debug_bounds("palette-row-0").is_some(), "drawn");
+        assert_eq!(key_of(cx, "Files: View").as_deref(), Some("F3"));
+        assert_eq!(key_of(cx, "Files: Move to trash").as_deref(), Some("F8"));
+        assert_eq!(
+            key_of(cx, "Mark: Select group...").as_deref(),
+            Some("Num +")
+        );
+        assert_eq!(
+            key_of(cx, "Theme: Next theme").as_deref(),
+            Some("Ctrl+K Ctrl+T")
+        );
+        assert_eq!(key_of(cx, "Files: Compare by content"), None, "unbound");
+        if cfg!(not(target_os = "macos")) {
+            assert_eq!(key_of(cx, "Files: Copy files").as_deref(), Some("Ctrl+C"));
+            assert_eq!(key_of(cx, "Files: Quit").as_deref(), Some("Alt+F4"));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn typing_filters_and_enter_runs_the_command(cx: &mut TestAppContext) {
+        let (_tmp, commander, cx) = open(cx);
+        activate(cx);
+        open_palette(cx);
+        cx.simulate_input("hidden");
+        cx.run_until_parked();
+        assert_eq!(texts(cx)[0], "Show: Hidden files", "the best match first");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(!dialog_open(cx));
+        assert!(commander.read_with(cx, |c, _| c.shows_hidden()));
+        assert!(panels_focused(cx), "the panels have the keys again");
+        let palette = file_manager(cx).read_with(cx, |this, _| this.palette.is_some());
+        assert!(!palette);
+    }
+
+    #[gpui_kit::test]
+    fn a_command_that_opens_a_dialog_opens_it(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        activate(cx);
+        open_palette(cx);
+        cx.simulate_input("new folder");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(dialog_open(cx), "F7's prompt");
+        cx.simulate_input("made");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(tmp.path().join("made").is_dir());
+    }
+
+    #[gpui_kit::test]
+    fn next_theme_runs_from_the_palette(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let path = use_config(cfg.path(), "", cx);
+        open_palette(cx);
+        cx.simulate_input("next theme");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let (id, name) = crate::theme::ids_and_names()[1].clone();
+        assert_eq!(cx.update(|_, cx| Theme::get(cx).name.clone()), name);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains(&format!("theme = \"{id}\"")), "{text}");
+    }
+
+    fn run(cx: &mut VisualTestContext, typed: &str, expected: &str) {
+        open_palette(cx);
+        cx.simulate_input(typed);
+        cx.run_until_parked();
+        assert_eq!(texts(cx)[0], expected);
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn the_hotlist_popups_rows_run_from_the_palette(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let file = super::hotlist::use_hotlist(&tmp, &cfg, &[], cx);
+        activate(cx);
+        run(cx, "hotlist add", "Hotlist: Add current folder");
+        assert!(dialog_open(cx), "the name prompt");
+        cx.simulate_input("Here");
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        let saved = super::hotlist::saved_hotlist(&file);
+        assert_eq!(saved.last().unwrap().name, "Here");
+        run(cx, "hotlist conf", "Hotlist: Configure...");
+        assert!(cx.debug_bounds("button-Add current folder").is_some());
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(!dialog_open(cx));
+    }
+
+    #[gpui_kit::test]
+    fn configure_user_commands_runs_from_the_palette(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        use_config(cfg.path(), "", cx);
+        activate(cx);
+        run(cx, "user conf", "User commands: Configure...");
+        assert!(dialog_open(cx));
+        assert!(
+            cx.debug_bounds("button-New").is_some(),
+            "the commands' dialog"
+        );
+    }
+
+    #[gpui_kit::test]
+    fn edit_ssh_config_runs_from_the_palette(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        let home = tempfile::tempdir().unwrap();
+        let ssh_home = home.path().to_path_buf();
+        file_manager(cx).update(cx, |this, _| this.ssh_home = Some(ssh_home));
+        let out = tempfile::tempdir().unwrap();
+        let editor = out.path().join("editor");
+        let got = out.path().join("got");
+        recording_script(&editor, &got);
+        set_editor(&editor.display().to_string(), cx);
+        run(cx, "ssh", "SFTP: Edit ~/.ssh/config");
+        assert!(!dialog_open(cx));
+        for _ in 0..200 {
+            if got.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let config = home.path().join(".ssh/config");
+        assert_eq!(
+            std::fs::read_to_string(&got).unwrap().trim(),
+            config.display().to_string()
+        );
+    }
+
+    #[gpui_kit::test]
+    fn escape_runs_nothing_and_no_match_keeps_it_open(cx: &mut TestAppContext) {
+        let (_tmp, commander, cx) = open(cx);
+        activate(cx);
+        open_palette(cx);
+        cx.simulate_input("zzzz");
+        cx.run_until_parked();
+        assert!(texts(cx).is_empty());
+        assert!(cx.debug_bounds("palette-empty").is_some());
+        cx.simulate_keystrokes("enter");
+        cx.run_until_parked();
+        assert!(dialog_open(cx), "nothing to run");
+        cx.simulate_keystrokes("escape");
+        cx.run_until_parked();
+        assert!(!dialog_open(cx));
+        assert!(panels_focused(cx));
+        assert_eq!(cursor(&commander, Side::Left, cx), 0);
+        assert!(!commander.read_with(cx, |c, _| c.shows_hidden()));
+    }
+
+    #[gpui_kit::test]
+    fn arrows_and_page_keys_move_and_a_double_click_runs(cx: &mut TestAppContext) {
+        let (_tmp, commander, cx) = open(cx);
+        open_palette(cx);
+        let chosen = |cx: &mut VisualTestContext| {
+            palette(cx).read_with(cx, |p, _| p.chosen().map(|a| a.name()))
+        };
+        assert_eq!(chosen(cx), Some("yagni_commander::View"));
+        cx.simulate_keystrokes("down down");
+        assert_eq!(chosen(cx), Some("yagni_commander::OpenWith"));
+        cx.simulate_keystrokes("up");
+        assert_eq!(chosen(cx), Some("yagni_commander::Edit"));
+        cx.simulate_keystrokes("pagedown");
+        assert_eq!(
+            palette(cx).read_with(cx, |p, _| p.cursor()),
+            1 + 14,
+            "a page less a row"
+        );
+        cx.simulate_keystrokes("pageup pageup");
+        assert_eq!(
+            chosen(cx),
+            Some("yagni_commander::View"),
+            "stops at the top"
+        );
+        // A click picks a row, a double click runs it.
+        cx.simulate_input("hidden");
+        cx.run_until_parked();
+        let row = cx.debug_bounds("palette-row-0").unwrap().center();
+        for count in [1, 2] {
+            cx.simulate_event(gpui_kit::MouseDownEvent {
+                position: row,
+                button: gpui_kit::MouseButton::Left,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: count,
+                first_mouse: false,
+            });
+            cx.simulate_event(gpui_kit::MouseUpEvent {
+                position: row,
+                button: gpui_kit::MouseButton::Left,
+                modifiers: gpui_kit::Modifiers::none(),
+                click_count: count,
+            });
+        }
+        cx.run_until_parked();
+        assert!(!dialog_open(cx));
+        assert!(commander.read_with(cx, |c, _| c.shows_hidden()));
+    }
+
+    #[gpui_kit::test]
+    fn the_list_scrolls_and_stays_inside_a_short_window(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        open_palette(cx);
+        let last = texts(cx).len() - 1;
+        let last_row = format!("palette-row-{last}");
+        assert_scrollbar_at_edge(cx, "palette-row-0", "palette-rows", "palette-list");
+        assert!(!shown_in(cx, &last_row, "palette-rows"));
+        cx.simulate_keystrokes("pagedown pagedown pagedown pagedown pagedown pagedown");
+        assert!(
+            shown_in(cx, &last_row, "palette-rows"),
+            "the highlight in view"
+        );
+        cx.simulate_resize(gpui_kit::size(px(900.0), px(400.0)));
+        cx.simulate_keystrokes("up");
+        assert!(shown_in(
+            cx,
+            &format!("palette-row-{}", last - 1),
+            "palette-rows"
+        ));
+        assert!(inside_window(cx, "palette-list"));
+    }
+
+    #[gpui_kit::test]
+    fn the_field_is_the_only_tab_stop(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open(cx);
+        activate(cx);
+        open_palette(cx);
+        assert_focus(cx, "Input", &[]);
+        assert_order(cx, "tab", &["Input", "Input"], &[]);
+        assert_order(cx, "shift-tab", &["Input", "Input"], &[]);
     }
 }
 

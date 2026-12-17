@@ -1,7 +1,8 @@
 //! The menus, as data. One description feeds the native menu bar (macOS,
 //! through `cx.set_menus`), the in-window menu bar (Linux, `menu_bar.rs`)
-//! and, later, the right-click menu, both through [`popup`]. Items dispatch
-//! the same actions as the keys, so menus show the keys next to them.
+//! and, later, the right-click menu, both through [`popup`], and the command
+//! palette ([`palette`]). Items dispatch the same actions as the keys, so
+//! menus show the keys next to them.
 
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
@@ -12,9 +13,10 @@ use gpui_kit::{
 use yagni_commander_core::{Commander, SortKey};
 
 use crate::actions::{
-    About, Back, CheckForUpdates, CloseTab, CompareContents, Connect, Copy, CopyFiles,
-    CopyFolderPath, CopyHere, CopyName, CountFolderSizes, CutFiles, Delete, DeselectAll,
-    DeselectGroup, DeselectSameExtension, DirectoryHotlist, Edit, EditNewFile, Extract, FindFiles,
+    About, AddToHotlist, Back, CheckForUpdates, CloseTab, CommandPalette, CompareContents,
+    ConfigureHotlist, ConfigureUserCommands, Connect, Copy, CopyFiles, CopyFolderPath, CopyHere,
+    CopyName, CountFolderSizes, CutFiles, CycleTheme, Delete, DeselectAll, DeselectGroup,
+    DeselectSameExtension, DirectoryHotlist, Edit, EditNewFile, EditSshConfig, Extract, FindFiles,
     FolderHistory, Forward, GoToConfig, GoToLog, InvertSelection, MakeDirectory, MountsLeft,
     MountsRight, Move, NewTab, NextTab, OpenSettings, OpenTerminal, OpenWith, Pack, PasteFiles,
     PrevTab, PushSharedClipboard, Quit, Reload, Rename, SelectAll, SelectGroup,
@@ -243,6 +245,7 @@ pub fn menus(state: MenuState, mac: bool) -> Vec<MenuDef> {
         MenuDef {
             title: TITLES[2],
             entries: vec![
+                item("Command palette...", CommandPalette),
                 item("Same folder in other panel", SyncOtherPanel),
                 item("Swap panels", SwapPanels),
                 item("Reload", Reload),
@@ -305,6 +308,51 @@ pub fn menus(state: MenuState, mac: bool) -> Vec<MenuDef> {
         });
     }
     defs
+}
+
+/// Commands in no menu, which the command palette lists: keys of their
+/// own (Next theme), or rows of a popup or buttons of a dialog that make
+/// sense without it. Each under its own category, never a menu's title,
+/// which would send you looking in that menu. A new action goes here, into
+/// a menu, or into the tests' `not_commands`:
+/// `every_action_is_a_command_or_not`.
+pub fn palette_only() -> Vec<MenuDef> {
+    vec![
+        MenuDef {
+            title: "Hotlist",
+            entries: vec![
+                item("Add current folder", AddToHotlist),
+                item("Configure...", ConfigureHotlist),
+            ],
+        },
+        MenuDef {
+            title: "User commands",
+            entries: vec![item("Configure...", ConfigureUserCommands)],
+        },
+        MenuDef {
+            title: "SFTP",
+            entries: vec![item("Edit ~/.ssh/config", EditSshConfig)],
+        },
+        MenuDef {
+            title: "Theme",
+            entries: vec![chord("Next theme", CycleTheme, "Ctrl+K Ctrl+T")],
+        },
+    ]
+}
+
+/// The command palette's commands, in order: the Linux menus' items (on
+/// macOS too: the app menu's items are there under Files and Help), then
+/// [`palette_only`], each with its menu's title. Not the palette itself.
+pub fn palette(state: MenuState) -> Vec<(&'static str, MenuEntry)> {
+    menus(state, false)
+        .into_iter()
+        .chain(palette_only())
+        .flat_map(|def| def.entries.into_iter().map(move |entry| (def.title, entry)))
+        .filter(|(_, entry)| match entry {
+            MenuEntry::Item { action, .. } => !action.partial_eq(&CommandPalette),
+            MenuEntry::Separator => false,
+        })
+        .collect()
 }
 
 /// The menus for `cx.set_menus`.
@@ -480,6 +528,7 @@ mod tests {
         assert_eq!(
             labels(&defs[2]),
             [
+                "Command palette...",
                 "Same folder in other panel",
                 "Swap panels",
                 "Reload",
@@ -652,6 +701,128 @@ mod tests {
                 "Actual size"
             ]
         );
+    }
+
+    fn action_name(entry: &MenuEntry) -> Option<&'static str> {
+        match entry {
+            MenuEntry::Item { action, .. } => Some(action.name()),
+            MenuEntry::Separator => None,
+        }
+    }
+
+    #[test]
+    fn the_palette_lists_every_menu_item_with_its_title_then_its_own() {
+        let palette = palette(STATE);
+        let texts: Vec<String> = palette
+            .iter()
+            .map(|(title, entry)| match entry {
+                MenuEntry::Item { label, .. } => format!("{title}: {label}"),
+                MenuEntry::Separator => panic!("no separators"),
+            })
+            .collect();
+        let items: Vec<String> = menus(STATE, false)
+            .iter()
+            .flat_map(|def| {
+                def.entries.iter().filter_map(|e| match e {
+                    MenuEntry::Item { label, .. } => Some(format!("{}: {label}", def.title)),
+                    MenuEntry::Separator => None,
+                })
+            })
+            .filter(|text| text != "Commands: Command palette...")
+            .collect();
+        assert_eq!(texts[..items.len()], items[..]);
+        assert_eq!(
+            texts[items.len()..],
+            [
+                "Hotlist: Add current folder",
+                "Hotlist: Configure...",
+                "User commands: Configure...",
+                "SFTP: Edit ~/.ssh/config",
+                "Theme: Next theme"
+            ]
+        );
+        assert!(texts.contains(&"Files: Quit".to_owned()), "{texts:?}");
+        assert!(texts.contains(&"Help: About yagni-commander".to_owned()));
+    }
+
+    #[test]
+    fn the_palette_drops_sorts_for_hidden_columns() {
+        let state = MenuState {
+            columns: [false, true, false],
+            ..STATE
+        };
+        let sorts: Vec<_> = palette(state)
+            .into_iter()
+            .filter_map(|(_, e)| match e {
+                MenuEntry::Item { label, .. } if label.starts_with("Sort by") => Some(label),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sorts, ["Sort by name", "Sort by size", "Sort by owner"]);
+    }
+
+    /// The actions that are no commands: in no menu and not in the command
+    /// palette, on purpose.
+    fn not_commands() -> Vec<&'static str> {
+        use crate::actions::*;
+        vec![
+            // Moving the cursor, and selecting with it: keys, not commands.
+            CursorUp::name_for_type(),
+            CursorDown::name_for_type(),
+            CursorHome::name_for_type(),
+            CursorEnd::name_for_type(),
+            PageUp::name_for_type(),
+            PageDown::name_for_type(),
+            SelectUp::name_for_type(),
+            SelectDown::name_for_type(),
+            SelectPageUp::name_for_type(),
+            SelectPageDown::name_for_type(),
+            SelectHome::name_for_type(),
+            SelectEnd::name_for_type(),
+            // Enter, Backspace, Space, Insert, Tab and Escape on the panels:
+            // they act on where the cursor is, typed where it is.
+            Activate::name_for_type(),
+            GoUp::name_for_type(),
+            ToggleSelection::name_for_type(),
+            ToggleAndDown::name_for_type(),
+            SwitchPanel::name_for_type(),
+            CancelSearch::name_for_type(),
+            // The menu bar's own keys (Linux).
+            ToggleMenu::name_for_type(),
+            MenuAlt::name_for_type(),
+            OpenMenu::name_for_type(),
+            // Alt and a letter in a dialog.
+            DialogAlt::name_for_type(),
+        ]
+    }
+
+    /// Every action is in a menu, in [`palette_only`], or in
+    /// [`not_commands`], so a new one can't be left out of the command
+    /// palette by mistake. Never in a list and in `not_commands` both.
+    #[gpui_kit::test]
+    fn every_action_is_a_command_or_not(cx: &mut gpui_kit::TestAppContext) {
+        let not = not_commands();
+        let commands: Vec<&str> = [menus(STATE, false), menus(STATE, true), palette_only()]
+            .iter()
+            .flatten()
+            .flat_map(|def| def.entries.iter().filter_map(action_name))
+            .collect();
+        let names = cx.update(|cx| cx.all_action_names().to_vec());
+        let ours: Vec<_> = names
+            .into_iter()
+            .filter(|name| name.starts_with("yagni_commander::"))
+            .collect();
+        assert!(ours.contains(&"yagni_commander::Copy"), "{ours:?}");
+        for name in ours {
+            match (commands.contains(&name), not.contains(&name)) {
+                (false, false) => panic!(
+                    "{name} is in no menu: add it to one, to menus::palette_only, \
+                     or to not_commands in menus.rs's tests"
+                ),
+                (true, true) => panic!("{name} is a command and in not_commands"),
+                _ => {}
+            }
+        }
     }
 
     /// gpui's native macOS menu shows an action's first binding when it is

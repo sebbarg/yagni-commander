@@ -620,6 +620,24 @@ shot 07i1-go-to-config
 keys alt+h Down Down Down Down Return
 check "went to the log folder" title_is "$logs"
 shot 07i2-go-to-log
+
+echo "command palette: Ctrl-Shift-P lists every command, typing filters, Enter runs it"
+keys ctrl+shift+p
+shot 07i3-palette
+typed "config file"
+shot 07i4-palette-filtered
+keys Return
+check "the palette went to the config folder" title_is "$work/config/yagni-commander"
+echo "command palette: in a short window the list scrolls inside it"
+eval "$(xdotool getwindowgeometry --shell "$window" | grep -E '^(WIDTH|HEIGHT)=')"
+xdotool windowsize "$window" "$WIDTH" 400
+sleep 0.5
+keys ctrl+shift+p
+for _ in 1 2 3 4 5 6; do keys Next; done
+shot 07i5-palette-short
+keys Escape
+xdotool windowsize "$window" "$WIDTH" "$HEIGHT"
+sleep 0.5
 keys ctrl+d l
 check "back in left after the go-to items" title_is "$left"
 keys ctrl+d Up Return  # Configure...

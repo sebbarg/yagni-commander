@@ -114,7 +114,7 @@ actions!(
         MenuAlt,
         OpenSettings,
         /// Ctrl-K Ctrl-T, in every window: the next built-in theme, saved like
-        /// Settings' Theme. In no menu.
+        /// Settings' Theme. In no menu; in the command palette.
         CycleTheme,
         /// Ctrl-K Ctrl-C, in every window: the system clipboard's text to the
         /// shared clipboard's host.
@@ -128,7 +128,17 @@ actions!(
         Connect,
         /// Alt-F1/Alt-F2: the mounts dropdown of the left or right panel.
         MountsLeft,
-        MountsRight
+        MountsRight,
+        /// Ctrl-Shift-P: every command, found by typing.
+        CommandPalette,
+        /// The hotlist popup's "Add current folder", for the command palette.
+        AddToHotlist,
+        /// The hotlist popup's "Configure...", for the command palette.
+        ConfigureHotlist,
+        /// The user commands popup's "Configure...", for the command palette.
+        ConfigureUserCommands,
+        /// The Connect dialog's "Edit ~/.ssh/config", for the command palette.
+        EditSshConfig
     ]
 );
 
@@ -531,6 +541,7 @@ pub fn bind_keys_for(cx: &mut App, mac: bool) {
             KeyBinding::new("alt-f2", MountsRight, context),
             KeyBinding::new("ctrl-.", ToggleHidden, context),
             KeyBinding::new("ctrl-,", OpenSettings, context),
+            KeyBinding::new("ctrl-shift-p", CommandPalette, context),
             KeyBinding::new("escape", CancelSearch, context),
         ],
     );

@@ -23,6 +23,7 @@ mod git;
 mod history;
 mod loads;
 mod open_with;
+mod palette;
 mod properties;
 pub(crate) mod remote_edit;
 mod select;
@@ -33,14 +34,15 @@ mod space;
 mod watch;
 
 use crate::actions::{
-    About, Activate, Back, CancelSearch, CheckForUpdates, CloseTab, CompareContents, Connect, Copy,
-    CopyFiles, CopyFolderPath, CopyHere, CopyName, CountFolderSizes, CursorDown, CursorEnd,
-    CursorHome, CursorUp, CutFiles, CycleTheme, Delete, DeselectAll, DeselectGroup,
-    DeselectSameExtension, DirectoryHotlist, Edit, EditNewFile, Extract, FILE_MANAGER_CONTEXT,
-    FindFiles, FolderHistory, Forward, GoToConfig, GoToLog, GoUp, InvertSelection, MakeDirectory,
-    MenuAlt, MountsLeft, MountsRight, Move, NewTab, NextTab, OpenMenu, OpenSettings, OpenTerminal,
-    OpenWith, Pack, PageDown, PageUp, PasteFiles, PrevTab, PushSharedClipboard, Reload, Rename,
-    SelectAll, SelectDown, SelectEnd, SelectGroup, SelectHome, SelectPageDown, SelectPageUp,
+    About, Activate, AddToHotlist, Back, CancelSearch, CheckForUpdates, CloseTab, CommandPalette,
+    CompareContents, ConfigureHotlist, ConfigureUserCommands, Connect, Copy, CopyFiles,
+    CopyFolderPath, CopyHere, CopyName, CountFolderSizes, CursorDown, CursorEnd, CursorHome,
+    CursorUp, CutFiles, CycleTheme, Delete, DeselectAll, DeselectGroup, DeselectSameExtension,
+    DirectoryHotlist, Edit, EditNewFile, EditSshConfig, Extract, FILE_MANAGER_CONTEXT, FindFiles,
+    FolderHistory, Forward, GoToConfig, GoToLog, GoUp, InvertSelection, MakeDirectory, MenuAlt,
+    MountsLeft, MountsRight, Move, NewTab, NextTab, OpenMenu, OpenSettings, OpenTerminal, OpenWith,
+    Pack, PageDown, PageUp, PasteFiles, PrevTab, PushSharedClipboard, Reload, Rename, SelectAll,
+    SelectDown, SelectEnd, SelectGroup, SelectHome, SelectPageDown, SelectPageUp,
     SelectSameExtension, SelectUp, SharedClipboard, ShowProperties, SortByModified, SortByName,
     SortByOwner, SortByPermissions, SortBySize, SwapPanels, SwitchPanel, SyncOtherPanel,
     ToggleAndDown, ToggleHidden, ToggleMenu, ToggleSelection, Trash, UserCommands, View, ZoomIn,
@@ -210,6 +212,8 @@ pub struct FileManager {
     /// The open hotlist Configure dialog's view.
     pub(crate) hotlist_dialog: Option<Entity<crate::hotlist_dialog::HotlistDialog>>,
     pub(crate) connect_dialog: Option<Entity<crate::connect_dialog::ConnectDialog>>,
+    /// The open command palette's view.
+    pub(crate) palette: Option<Entity<crate::command_palette::Palette>>,
     /// Remote files open in the editor, uploaded on each save.
     pub(crate) edited: Vec<remote_edit::Edited>,
     /// The watch over `edited` is running.
@@ -408,6 +412,7 @@ impl FileManager {
             next_lookup: 0,
             hotlist_dialog: None,
             connect_dialog: None,
+            palette: None,
             edited: Vec::new(),
             edit_watch: false,
             asking: Default::default(),
@@ -1385,6 +1390,23 @@ impl Render for FileManager {
             }))
             .on_action(
                 cx.listener(|this, _: &Connect, window, cx| this.open_connect_dialog(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &CommandPalette, window, cx| this.open_palette(window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &AddToHotlist, window, cx| {
+                    this.add_current_folder(window, cx)
+                }),
+            )
+            .on_action(cx.listener(|this, _: &ConfigureHotlist, window, cx| {
+                this.open_hotlist_dialog(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ConfigureUserCommands, window, cx| {
+                this.open_commands_dialog(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &EditSshConfig, window, cx| this.edit_ssh_config(window, cx)),
             )
             .on_action(cx.listener(|this, _: &MountsLeft, window, cx| {
                 this.toggle_mounts(Side::Left, window, cx)
