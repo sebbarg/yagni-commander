@@ -805,40 +805,9 @@ pub(crate) fn themed_dialog(dialog: Dialog, cx: &App) -> Dialog {
         .bg(crate::theme::Theme::get(cx).colors.dialog_bg)
 }
 
-/// The About box's band: a short accent bar sliding back and forth under
-/// the text, so a glance shows animations run while dialogs don't.
-fn about_sweep(cx: &App) -> gpui_kit::AnyElement {
-    use gpui_kit::{
-        Animation, AnimationExt, InteractiveElement, IntoElement, ParentElement, Styled, bounce,
-        ease_in_out, relative,
-    };
-    const BAR: f32 = 0.25;
-    let accent = crate::theme::Theme::get(cx).colors.accent;
-    gpui_kit::div()
-        .relative()
-        .w_full()
-        .h(crate::zoom::rems_from_px(3.0))
-        .mt(crate::zoom::rems_from_px(8.0))
-        .overflow_hidden()
-        .child(
-            gpui_kit::div()
-                .debug_selector(|| "about-sweep".into())
-                .absolute()
-                .top_0()
-                .h_full()
-                .w(relative(BAR))
-                .rounded_full()
-                .bg(accent)
-                .with_animation(
-                    "about-sweep",
-                    Animation::new(std::time::Duration::from_secs(3))
-                        .repeat()
-                        .with_easing(bounce(ease_in_out)),
-                    move |bar, delta| bar.left(relative((1.0 - BAR) * delta)),
-                ),
-        )
-        .into_any_element()
-}
+/// The About box's picture (made with Google's Nano Banana; see
+/// THIRD-PARTY-NOTICES.md), 1024x256, so it stays sharp on a 2x display.
+pub(super) const ABOUT_PICTURE: &[u8] = include_bytes!("../../assets/about.jpg");
 
 /// A centered, modal error box that stays until dismissed (button, Enter or
 /// Escape). Focus goes to `refocus` afterwards, e.g. back into a prompt's
@@ -1052,11 +1021,25 @@ impl FileManager {
         let title = "About yagni-commander";
         let text = about_text();
         let copied = format!("{title}\n{text}");
-        let body = move |cx: &mut App| {
+        let picture = std::sync::Arc::new(gpui_kit::Image::from_bytes(
+            gpui_kit::ImageFormat::Jpeg,
+            ABOUT_PICTURE.to_vec(),
+        ));
+        let body = move |_: &mut App| {
             use gpui_kit::component::link::Link;
-            use gpui_kit::{InteractiveElement, IntoElement};
+            use gpui_kit::{InteractiveElement, IntoElement, ParentElement, Styled};
             let (lines, url) = text.rsplit_once('\n').unwrap_or((&text, ""));
             gpui_kit::div()
+                // In a 4:1 box: with a relative width, `Img` takes the
+                // picture's own height.
+                .child(
+                    gpui_kit::div()
+                        .debug_selector(|| "about-picture".into())
+                        .w_full()
+                        .aspect_ratio(4.0)
+                        .mb(crate::zoom::rems_from_px(12.0))
+                        .child(gpui_kit::img(picture.clone()).size_full()),
+                )
                 .child(lines.to_owned())
                 // A click opens the browser.
                 .child(
@@ -1068,10 +1051,9 @@ impl FileManager {
                         ),
                     ),
                 )
-                .child(about_sweep(cx))
                 .into_any_element()
         };
-        show_box(title, body, copied, 420.0, "OK", refocus, window, cx);
+        show_box(title, body, copied, 520.0, "OK", refocus, window, cx);
     }
 }
 

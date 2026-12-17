@@ -2285,25 +2285,29 @@ fn sort_actions_sort_the_active_panel_and_repeat_reverses(cx: &mut TestAppContex
     }
 }
 
-/// Dialogs don't animate, other animations do: the About box's band moves.
+/// The About box shows its picture across the top, above the text.
 #[gpui_kit::test]
-fn the_about_band_moves_while_the_box_stands_still(cx: &mut TestAppContext) {
+fn the_about_box_shows_its_picture_above_the_text(cx: &mut TestAppContext) {
     let (_tmp, _commander, cx) = open(cx);
-    cx.update(|_, cx| assert!(!cx.reduce_motion()));
     cx.dispatch_action(crate::actions::About);
     cx.run_until_parked();
-    let draw = |cx: &mut VisualTestContext| {
-        cx.update(|window, cx| window.draw(cx).clear(cx));
-        let bar = cx.debug_bounds("about-sweep").unwrap();
-        let link = cx.debug_bounds("about-link").unwrap();
-        (bar.origin.x, link.origin)
-    };
-    let (start, link) = draw(cx);
-    cx.executor()
-        .advance_clock(std::time::Duration::from_millis(700));
-    let (later, link_later) = draw(cx);
-    assert!(later > start, "the band moved: {start:?} to {later:?}");
-    assert_eq!(link_later, link, "the box stood still");
+    let picture = cx
+        .debug_bounds("about-picture")
+        .expect("the picture is drawn");
+    let link = cx.debug_bounds("about-link").unwrap();
+    let ratio = picture.size.width / picture.size.height;
+    assert!((ratio - 4.0).abs() < 0.01, "4:1, not {ratio}");
+    assert!(picture.bottom() <= link.top(), "above the text");
+}
+
+#[test]
+fn the_about_picture_is_a_1024_by_256_jpeg() {
+    let picture = ::image::load_from_memory_with_format(
+        super::commands::ABOUT_PICTURE,
+        ::image::ImageFormat::Jpeg,
+    )
+    .unwrap();
+    assert_eq!((picture.width(), picture.height()), (1024, 256));
 }
 
 #[gpui_kit::test]
