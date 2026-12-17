@@ -10022,7 +10022,6 @@ mod command_palette {
         );
         assert!(cx.debug_bounds("palette-row-0").is_some(), "drawn");
         assert_eq!(key_of(cx, "Files: View").as_deref(), Some("F3"));
-        assert_eq!(key_of(cx, "Files: Move to trash").as_deref(), Some("F8"));
         assert_eq!(
             key_of(cx, "Mark: Select group...").as_deref(),
             Some("Num +")
@@ -10032,10 +10031,16 @@ mod command_palette {
             Some("Ctrl+K Ctrl+T")
         );
         assert_eq!(key_of(cx, "Files: Compare by content"), None, "unbound");
-        if cfg!(not(target_os = "macos")) {
-            assert_eq!(key_of(cx, "Files: Copy files").as_deref(), Some("Ctrl+C"));
-            assert_eq!(key_of(cx, "Files: Quit").as_deref(), Some("Alt+F4"));
-        }
+        // The key each platform's menu shows: on macOS the first binding
+        // (the Cmd twin, Finder's delete keys), on Linux the last.
+        let (trash, copy, quit) = if cfg!(target_os = "macos") {
+            ("⌘⌫", "⌘C", "⌘Q")
+        } else {
+            ("F8", "Ctrl+C", "Alt+F4")
+        };
+        assert_eq!(key_of(cx, "Files: Move to trash").as_deref(), Some(trash));
+        assert_eq!(key_of(cx, "Files: Copy files").as_deref(), Some(copy));
+        assert_eq!(key_of(cx, "Files: Quit").as_deref(), Some(quit));
     }
 
     #[gpui_kit::test]
