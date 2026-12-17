@@ -72,6 +72,15 @@ pub fn display_label(entry: &HotlistEntry) -> Label {
     label(&entry.name)
 }
 
+/// The popup's quick search: the first entry whose name as shown (the
+/// `&` marks taken out) starts with `prefix`, ignoring case.
+pub fn find_prefix(entries: &[HotlistEntry], prefix: &str) -> Option<usize> {
+    let prefix = prefix.to_lowercase();
+    entries
+        .iter()
+        .position(|e| display_label(e).text.to_lowercase().starts_with(&prefix))
+}
+
 /// The first entry whose letter is `ch`, ignoring case.
 pub fn find_letter(entries: &[HotlistEntry], ch: char) -> Option<usize> {
     let ch = ch.to_lowercase().next()?;
@@ -227,6 +236,23 @@ mod tests {
         assert_eq!(find_letter(&entries, 'Ø'), Some(3));
         assert_eq!(find_letter(&entries, 'p'), None, "no & in Plain");
         assert_eq!(find_letter(&entries, 'x'), None);
+    }
+
+    #[test]
+    fn find_prefix_matches_the_name_as_shown_ignoring_case() {
+        let entries = [
+            entry("&Projects", "/p"),
+            entry("Foo&bar", "/f"),
+            entry("foo", "/g"),
+            entry("", "~/src/fold"),
+            entry("Øst", "/o"),
+        ];
+        assert_eq!(find_prefix(&entries, "f"), Some(1), "the first one");
+        assert_eq!(find_prefix(&entries, "FOOB"), Some(1), "no & in the way");
+        assert_eq!(find_prefix(&entries, "pro"), Some(0));
+        assert_eq!(find_prefix(&entries, "fol"), Some(3), "the folder's name");
+        assert_eq!(find_prefix(&entries, "øs"), Some(4));
+        assert_eq!(find_prefix(&entries, "x"), None);
     }
 
     #[test]

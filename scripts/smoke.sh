@@ -578,10 +578,20 @@ echo "config saved elsewhere (another instance, an editor) is picked up"
 cp "$cfg" "$work/config-before"
 cp "$cfg" "$cfg.new"   # replaced by a rename, as the app saves it
 printf '\n[[hotlist]]\nname = "&Zdocs"\npath = "%s"\n' "$left/docs" >>"$cfg.new"
+printf '\n[[hotlist]]\nname = "Documents"\npath = "%s"\n' "$left/docs" >>"$cfg.new"
 mv "$cfg.new" "$cfg"
 sleep 1.5
 keys ctrl+d z
 check "the hotlist entry added elsewhere works" title_is "$left/docs"
+
+echo "Ctrl-D quick search: letters no entry marks search the names"
+keys ctrl+d l
+check "back in left" title_is "$left"
+keys ctrl+d
+typed do
+shot 07h0-hotlist-search
+keys Return
+check "do and Enter went to Documents" title_is "$left/docs"
 cp "$work/config-before" "$cfg.new"
 mv "$cfg.new" "$cfg"
 sleep 1.5

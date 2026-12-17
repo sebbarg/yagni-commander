@@ -5117,6 +5117,33 @@ mod hotlist {
     }
 
     #[gpui_kit::test]
+    fn typing_searches_the_names_once_no_mark_takes_the_letter(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = open(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let a = tmp.path().join("a").display().to_string();
+        let b = tmp.path().join("b").display().to_string();
+        use_hotlist(&tmp, &cfg, &[("Foo", &a), ("Folder", &b)], cx);
+        // Rows: Alpha, Beta, Foo, Folder, Add current folder, Configure...
+        cx.simulate_keystrokes("ctrl-d f");
+        assert!(hotlist_open(cx), "no entry marks f: a search");
+        assert_eq!(highlight(cx), 2);
+        cx.simulate_keystrokes("o l");
+        assert_eq!(highlight(cx), 3, "fol");
+        cx.simulate_keystrokes("x a");
+        assert!(hotlist_open(cx), "a extends the search, no mark");
+        assert_eq!(highlight(cx), 3, "no name starts with folx or fola");
+        // Up and Down end the search: the next letter is a mark again.
+        cx.simulate_keystrokes("up");
+        assert_eq!(highlight(cx), 2);
+        cx.simulate_keystrokes("a");
+        assert!(!hotlist_open(cx), "a picks Alpha");
+        assert_eq!(path(&commander, Side::Left, cx), tmp.path().join("a"));
+        cx.simulate_keystrokes("backspace ctrl-d f o l enter");
+        assert!(!hotlist_open(cx));
+        assert_eq!(path(&commander, Side::Left, cx), tmp.path().join("b"));
+    }
+
+    #[gpui_kit::test]
     fn arrows_wrap_enter_picks_and_escape_closes(cx: &mut TestAppContext) {
         let (tmp, commander, cx) = open(cx);
         let cfg = tempfile::tempdir().unwrap();

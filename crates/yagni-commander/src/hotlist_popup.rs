@@ -1,8 +1,9 @@
 //! The directory hotlist popup (Ctrl-D): the entries, then "Add current
 //! folder" and "Configure...". The user commands (Ctrl-S) use it too, with
 //! the command as an entry's path and no Add. Our own view rather than gpui-component's
-//! `PopupMenu`, which has no letter keys. Letters pick an entry; Up/Down
-//! wrap; Enter picks; Escape closes. `FileManager` acts on the events and
+//! `PopupMenu`, which has no letter keys. A first letter that an entry
+//! marks picks it; other letters search the names (see
+//! [`HotlistPopup::typed`]). Up/Down wrap; Enter picks; Escape closes. `FileManager` acts on the events and
 //! keeps other keys away while it is open (see [`passes`]).
 
 use gpui_kit::{
@@ -36,6 +37,9 @@ pub struct HotlistPopup {
     /// The entries' list, which scrolls when the window is too short for
     /// it; Add and Configure stay below it.
     scroll: ScrollHandle,
+    /// The quick search so far: the highlight is on the first name starting
+    /// with it. Up/Down end it, so the next letter can be a mark again.
+    typed: String,
 }
 
 impl EventEmitter<HotlistEvent> for HotlistPopup {}
@@ -71,6 +75,7 @@ impl HotlistPopup {
             highlight: 0,
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
+            typed: String::new(),
         }
     }
 
@@ -84,6 +89,7 @@ impl HotlistPopup {
     }
 
     fn step(&mut self, by: isize, cx: &mut Context<Self>) {
+        self.typed.clear();
         let rows = self.rows() as isize;
         self.highlight = (self.highlight as isize + by).rem_euclid(rows) as usize;
         if self.highlight < self.entries.len() {
@@ -120,10 +126,24 @@ impl HotlistPopup {
         }
         let text = keystroke.key_char.as_deref().unwrap_or(&keystroke.key);
         let mut chars = text.chars();
-        if let (Some(ch), None) = (chars.next(), chars.next())
+        let (Some(ch), None) = (chars.next(), chars.next()) else {
+            return;
+        };
+        // A marked letter picks only as the first key (owner, 2026-12-17).
+        if self.typed.is_empty()
             && let Some(ix) = hotlist::find_letter(&self.entries, ch)
         {
             cx.emit(HotlistEvent::Pick(self.entries[ix].path.clone()));
+            return;
+        }
+        // Like the panel's quick search: a letter no name continues with is
+        // ignored.
+        let typed = format!("{}{ch}", self.typed);
+        if let Some(ix) = hotlist::find_prefix(&self.entries, &typed) {
+            self.typed = typed;
+            self.highlight = ix;
+            self.scroll.scroll_to_item(ix);
+            cx.notify();
         }
     }
 }
