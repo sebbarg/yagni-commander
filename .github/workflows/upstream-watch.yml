@@ -42,6 +42,18 @@ jobs:
               position and center a first start. The newest gpui-kit uses
               this version: upgrade, verify on KDE under X11, then drop the
               entry in ARCHITECTURE, Known issues and the `x11-position` check.
+          - check: drop-modality
+            crate: gpui
+            title: takes file drops after a key
+            body: >-
+              `Window::dispatch_event` now counts a file drag from another app
+              as mouse input, so gpui's `on_drop` no longer misses a Finder
+              drop when the last input in the window was a key. The newest
+              gpui-kit uses this version: upgrade, try a drop right after
+              typing on a Mac, then replace `PanelView::drop_catcher` with
+              `on_drop` (keep `nothing_is_dropped_under_a_dialog` and
+              `a_complete_drop_keeps_the_selection_there`) and drop the
+              Gotcha in ARCHITECTURE and the `drop-modality` check.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check ${{ matrix.crate }} under the newest gpui-kit
