@@ -27,8 +27,10 @@ pub struct Document<S: Source> {
     source: S,
     len: u64,
     encoding: Encoding,
-    /// Most recently used first.
-    cache: Vec<(u64, Rc<Vec<u8>>)>,
+    /// Most recently used first, each block with whether it is a full one
+    /// without a `\n`, once [`Self::forced`] asked: every row laid out near
+    /// a checkpoint asks, and the answer scans the whole block.
+    cache: Vec<(u64, Rc<Vec<u8>>, Option<bool>)>,
     error: Option<String>,
 }
 
@@ -90,7 +92,7 @@ impl<S: Source> Document<S> {
     }
 
     fn block(&mut self, index: u64) -> Rc<Vec<u8>> {
-        if let Some(at) = self.cache.iter().position(|(ix, _)| *ix == index) {
+        if let Some(at) = self.cache.iter().position(|(ix, ..)| *ix == index) {
             let entry = self.cache.remove(at);
             self.cache.insert(0, entry);
             return self.cache[0].1.clone();
@@ -117,7 +119,7 @@ impl<S: Source> Document<S> {
             self.cache.clear();
         }
         let block = Rc::new(buf);
-        self.cache.insert(0, (index, block.clone()));
+        self.cache.insert(0, (index, block.clone(), None));
         self.cache.truncate(CACHE_BLOCKS);
         block
     }
@@ -168,9 +170,12 @@ impl<S: Source> Document<S> {
         if c < BLOCK || c >= self.len {
             return false;
         }
-        // A short read means the file shrank: no break past its new end.
-        let before = self.bytes(c - BLOCK, BLOCK as usize);
-        before.len() == BLOCK as usize && !before.contains(&b'\n')
+        // A short block means the file shrank: no break past its new end.
+        let before = self.block(c / BLOCK - 1);
+        // `block` put it first.
+        *self.cache[0]
+            .2
+            .get_or_insert_with(|| before.len() == BLOCK as usize && !before.contains(&b'\n'))
     }
 
     /// The first character boundary at or after `c`: past a valid multi-byte
@@ -202,17 +207,19 @@ impl<S: Source> Document<S> {
         Some(self.snap(c))
     }
 
-    fn row(&mut self, start: u64, wrap: Wrap) -> Row {
-        self.marked_row(start, wrap, Highlight::default())
-    }
-
     fn marked_row(&mut self, start: u64, wrap: Wrap, hl: Highlight) -> Row {
         let window = self.bytes(start, ROW_WINDOW);
+        self.row_in(&window, start, wrap, hl)
+    }
+
+    /// The row at `start`, laid out from `window`: the file's bytes from
+    /// `start`, [`ROW_WINDOW`] of them unless the file ends first.
+    fn row_in(&mut self, window: &[u8], start: u64, wrap: Wrap, hl: Highlight) -> Row {
         let limit = match self.break_after(start) {
             Some(b) => ((b - start) as usize).min(window.len()),
             None => window.len(),
         };
-        layout_row(&window, start, limit, wrap, self.encoding, hl)
+        layout_row(window, start, limit, wrap, self.encoding, hl)
     }
 
     /// Up to `n` rows from the row start `top`.
@@ -264,10 +271,16 @@ impl<S: Source> Document<S> {
     /// Row starts in `from..to`, laying out from the row start `from`.
     fn row_starts(&mut self, from: u64, to: u64, wrap: Wrap) -> Vec<u64> {
         let mut starts = Vec::new();
+        // One read for all of them: each row's own would copy a whole
+        // `ROW_WINDOW`, which made going up through a long wrapped line
+        // copy about 100 KB per row.
+        let bytes = self.bytes(from, (to - from) as usize + ROW_WINDOW);
         let mut pos = from;
         while pos < to && pos < self.len {
             starts.push(pos);
-            let end = self.row(pos, wrap).end;
+            let at = ((pos - from) as usize).min(bytes.len());
+            let window = &bytes[at..(at + ROW_WINDOW).min(bytes.len())];
+            let end = self.row_in(window, pos, wrap, Highlight::default()).end;
             if end == pos {
                 break;
             }
