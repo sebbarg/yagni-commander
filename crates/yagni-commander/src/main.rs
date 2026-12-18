@@ -5,6 +5,7 @@ mod columns;
 mod command_palette;
 mod config_state;
 mod connect_dialog;
+mod drag_drop;
 mod dropdown;
 mod file_manager;
 mod find_dialog;

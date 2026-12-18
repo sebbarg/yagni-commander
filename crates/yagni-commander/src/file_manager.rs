@@ -17,6 +17,7 @@ mod askpass;
 mod clipboard;
 pub(crate) mod commands;
 mod connect;
+mod drag_drop;
 mod file_ops;
 mod find;
 mod git;
@@ -54,7 +55,7 @@ use crate::hotlist_popup::{self, HotlistEvent, HotlistPopup};
 use crate::menu_bar::{self, MenuBar};
 use crate::menus::{self, MenuState};
 use crate::mounts_popup::{MountsEvent, MountsPopup};
-use crate::panel_view::PanelView;
+use crate::panel_view::{PanelEvent, PanelView};
 use crate::theme::Theme;
 use crate::zoom::{Zoom, rems_from_px, scaled};
 
@@ -191,6 +192,9 @@ pub struct FileManager {
     next_info: u64,
     /// The in-window menu bar; `None` on macOS, which has the native one.
     menu_bar: Option<Entity<MenuBar>>,
+    /// Whether files drag and drop (`drag_drop::SUPPORTED`); else a drop
+    /// says it doesn't.
+    drag_and_drop: bool,
     /// The find dialog's view, kept after it closes (Alt-F7 reopens it
     /// with the last search).
     pub(crate) find: Option<Entity<crate::find_dialog::FindDialog>>,
@@ -364,6 +368,17 @@ impl FileManager {
             subscriptions
                 .push(cx.subscribe(bar, |this, _, _: &menu_bar::Opened, cx| this.end_search(cx)));
         }
+        for (panel, side) in [(&left, Side::Left), (&right, Side::Right)] {
+            subscriptions.push(cx.subscribe_in(
+                panel,
+                window,
+                move |this, _, event: &PanelEvent, window, cx| match event {
+                    PanelEvent::Dropped { into, paths } => {
+                        this.drop_files(side, into.clone(), paths.clone(), window, cx)
+                    }
+                },
+            ));
+        }
         AppState::remember_window(window.window_bounds(), cx);
         AppState::remember_panels(&commander, cx);
 
@@ -407,6 +422,7 @@ impl FileManager {
             info: None,
             next_info: 0,
             menu_bar,
+            drag_and_drop: crate::drag_drop::SUPPORTED,
             find: None,
             hotlist: None,
             mounts: None,

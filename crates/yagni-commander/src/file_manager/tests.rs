@@ -13078,3 +13078,203 @@ mod free_space {
         wait_until(cx, |cx| space(&commander, Side::Left, cx) == Some(answer));
     }
 }
+
+mod drag_and_drop {
+    use super::*;
+    use gpui_kit::{ExternalPaths, FileDropEvent, Modifiers, MouseButton};
+
+    /// `open`'s window with drag and drop on (macOS's), and a folder of
+    /// another app's with files `x` and `y`.
+    fn open_dnd(
+        cx: &mut TestAppContext,
+    ) -> (
+        tempfile::TempDir,
+        tempfile::TempDir,
+        Entity<Commander>,
+        &mut VisualTestContext,
+    ) {
+        let (tmp, commander, cx) = open(cx);
+        file_manager(cx).update(cx, |this, cx| this.set_drag_and_drop(true, cx));
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("x"), b"x").unwrap();
+        std::fs::write(outside.path().join("y"), b"y").unwrap();
+        (tmp, outside, commander, cx)
+    }
+
+    /// Another app's files dragged over `selector`, not dropped yet.
+    fn drag_over(cx: &mut VisualTestContext, selector: &str, paths: Vec<PathBuf>) {
+        let position = center(cx, selector);
+        cx.simulate_event(FileDropEvent::Entered {
+            position,
+            paths: ExternalPaths(paths.into()),
+        });
+        cx.simulate_event(FileDropEvent::Pending { position });
+        cx.run_until_parked();
+    }
+
+    /// Another app's files dropped on `selector`.
+    fn drop_on(cx: &mut VisualTestContext, selector: &str, paths: Vec<PathBuf>) {
+        drag_over(cx, selector, paths);
+        let position = center(cx, selector);
+        cx.simulate_event(FileDropEvent::Submit { position });
+        cx.run_until_parked();
+    }
+
+    fn drop_target(cx: &mut VisualTestContext, side: Side) -> (bool, Option<usize>) {
+        let view = file_manager(cx);
+        let panel = view.read_with(cx, |this, _| match side {
+            Side::Left => this.left.clone(),
+            Side::Right => this.right.clone(),
+        });
+        panel.read_with(cx, |panel, _| panel.drop_target())
+    }
+
+    #[gpui_kit::test]
+    fn files_dropped_on_a_panel_are_copied_into_its_folder(cx: &mut TestAppContext) {
+        let (tmp, outside, commander, cx) = open_dnd(cx);
+        // On `f`, a file: the panel's folder.
+        drop_on(
+            cx,
+            "row-right-3",
+            vec![outside.path().join("x"), outside.path().join("y")],
+        );
+        wait_until(cx, |cx| !job_running(cx));
+        assert_eq!(std::fs::read(tmp.path().join("x")).unwrap(), b"x");
+        assert_eq!(std::fs::read(tmp.path().join("y")).unwrap(), b"y");
+        assert!(outside.path().join("x").exists(), "copied, never moved");
+        commander.read_with(cx, |c, _| assert_eq!(c.active(), Side::Right));
+        assert!(!dialog_open(cx));
+    }
+
+    #[gpui_kit::test]
+    fn files_dropped_on_a_folder_row_go_into_that_folder(cx: &mut TestAppContext) {
+        let (tmp, outside, _commander, cx) = open_dnd(cx);
+        drop_on(cx, "row-left-2", vec![outside.path().join("x")]);
+        wait_until(cx, |cx| !job_running(cx));
+        assert_eq!(std::fs::read(tmp.path().join("b/x")).unwrap(), b"x");
+        assert!(!tmp.path().join("x").exists());
+    }
+
+    #[gpui_kit::test]
+    fn the_folder_row_or_else_the_panel_shows_where_files_go(cx: &mut TestAppContext) {
+        let (_tmp, outside, _commander, cx) = open_dnd(cx);
+        let paths = vec![outside.path().join("x")];
+        drag_over(cx, "row-left-1", paths.clone());
+        assert_eq!(drop_target(cx, Side::Left), (true, Some(1)));
+        assert_eq!(drop_target(cx, Side::Right), (false, None));
+        // A file row: the panel's folder.
+        let position = center(cx, "row-right-3");
+        cx.simulate_event(FileDropEvent::Pending { position });
+        cx.run_until_parked();
+        assert_eq!(drop_target(cx, Side::Left), (false, None));
+        assert_eq!(drop_target(cx, Side::Right), (true, None));
+        // Gone from the window: nothing lit.
+        cx.simulate_event(FileDropEvent::Exited);
+        cx.run_until_parked();
+        assert_eq!(drop_target(cx, Side::Right), (false, None));
+    }
+
+    #[gpui_kit::test]
+    fn nothing_is_dropped_under_a_dialog(cx: &mut TestAppContext) {
+        let (tmp, outside, _commander, cx) = open_dnd(cx);
+        cx.simulate_keystrokes("f7");
+        cx.run_until_parked();
+        assert!(dialog_open(cx));
+        drop_on(cx, "row-left-3", vec![outside.path().join("x")]);
+        assert!(!job_running(cx));
+        assert!(!tmp.path().join("x").exists());
+    }
+
+    #[gpui_kit::test]
+    fn a_complete_drop_keeps_the_selection_there(cx: &mut TestAppContext) {
+        let (tmp, outside, commander, cx) = open_dnd(cx);
+        // Keys last: gpui's own drop handling would ignore the drop.
+        cx.simulate_keystrokes("down space");
+        drop_on(cx, "row-left-3", vec![outside.path().join("x")]);
+        wait_until(cx, |cx| !job_running(cx));
+        assert!(tmp.path().join("x").exists());
+        assert_eq!(selected(&commander, Side::Left, cx), ["a"]);
+    }
+
+    #[gpui_kit::test]
+    fn one_file_dropped_into_its_own_folder_asks_for_a_name(cx: &mut TestAppContext) {
+        let (tmp, _outside, _commander, cx) = open_dnd(cx);
+        drop_on(cx, "row-left-3", vec![tmp.path().join("f")]);
+        assert!(dialog_open(cx), "Shift-F5's prompt");
+        assert!(!job_running(cx));
+    }
+
+    #[gpui_kit::test]
+    fn nothing_is_dropped_into_an_archive(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = super::archive_browsing::inside_zip(cx);
+        file_manager(cx).update(cx, |this, cx| this.set_drag_and_drop(true, cx));
+        std::fs::write(tmp.path().join("x"), b"x").unwrap();
+        // The right panel is in `a`: the zip is on the left.
+        commander.update(cx, |c, _| c.execute(Command::Focus(Side::Right)));
+        drop_on(cx, "row-left-0", vec![tmp.path().join("x")]);
+        assert!(box_text(cx).starts_with("Inside an archive\n"));
+        assert!(!job_running(cx));
+        commander.read_with(cx, |c, _| assert_eq!(c.active(), Side::Left));
+    }
+
+    #[gpui_kit::test]
+    fn without_drag_and_drop_a_drop_says_so(cx: &mut TestAppContext) {
+        let (tmp, outside, _commander, cx) = open_dnd(cx);
+        file_manager(cx).update(cx, |this, cx| this.set_drag_and_drop(false, cx));
+        drag_over(cx, "row-left-1", vec![outside.path().join("x")]);
+        let position = center(cx, "row-left-1");
+        cx.simulate_event(FileDropEvent::Submit { position });
+        cx.run_until_parked();
+        assert_eq!(
+            box_text(cx),
+            "Drag and drop\nDrag and drop works only on macOS for now."
+        );
+        assert!(!job_running(cx));
+        assert!(!tmp.path().join("a/x").exists());
+    }
+
+    fn has_drag(cx: &mut VisualTestContext) -> bool {
+        cx.update(|_, cx| cx.has_active_drag())
+    }
+
+    /// Presses on `selector` and moves the mouse past the drag threshold.
+    fn start_drag(cx: &mut VisualTestContext, selector: &str) {
+        let start = center(cx, selector);
+        let modifiers = Modifiers::default();
+        cx.simulate_mouse_down(start, MouseButton::Left, modifiers);
+        let moved = gpui_kit::point(start.x + gpui_kit::px(20.0), start.y);
+        cx.simulate_mouse_move(moved, MouseButton::Left, modifiers);
+        cx.run_until_parked();
+    }
+
+    #[gpui_kit::test]
+    fn a_row_drags_but_not_dot_dot_and_not_without_drag_and_drop(cx: &mut TestAppContext) {
+        let (_tmp, _outside, _commander, cx) = open_dnd(cx);
+        start_drag(cx, "row-left-3");
+        assert!(has_drag(cx));
+        // Released on the other panel: nothing between our own panels.
+        let target = center(cx, "row-right-1");
+        cx.simulate_mouse_up(target, MouseButton::Left, Modifiers::default());
+        cx.run_until_parked();
+        assert!(!has_drag(cx));
+        assert!(!job_running(cx));
+        assert!(!dialog_open(cx));
+
+        start_drag(cx, "row-left-0");
+        assert!(!has_drag(cx), "..");
+        let up = center(cx, "row-left-0");
+        cx.simulate_mouse_up(up, MouseButton::Left, Modifiers::default());
+
+        file_manager(cx).update(cx, |this, cx| this.set_drag_and_drop(false, cx));
+        start_drag(cx, "row-left-3");
+        assert!(!has_drag(cx));
+    }
+
+    #[gpui_kit::test]
+    fn nothing_drags_out_of_an_archive(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = super::archive_browsing::inside_zip(cx);
+        file_manager(cx).update(cx, |this, cx| this.set_drag_and_drop(true, cx));
+        start_drag(cx, "row-left-1");
+        assert!(!has_drag(cx));
+    }
+}

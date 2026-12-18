@@ -7,9 +7,10 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::{
-    App, Context, Div, Entity, FocusHandle, MouseButton, MouseDownEvent, Rgba, ScrollStrategy,
-    SharedString, Subscription, UniformListScrollHandle, Window, div, prelude::*, px, relative,
-    uniform_list,
+    App, Context, DispatchPhase, Div, DragMoveEvent, Entity, EventEmitter, ExternalPaths,
+    FocusHandle, HitboxBehavior, MouseButton, MouseDownEvent, MouseUpEvent, Rgba, ScrollStrategy,
+    SharedString, Stateful, Subscription, UniformListScrollHandle, Window, canvas, div, prelude::*,
+    px, relative, uniform_list,
 };
 use yagni_commander_core::{
     Command, Commander, Entry, EntryKind, PanelId, Side, SortKey, Summary, format_size,
@@ -21,6 +22,7 @@ use yagni_commander_core::{icons, label};
 use crate::columns::{
     CELL_SPACING, CELL_TEXT, Column, HEADER_TEXT, Widths, text_width, visible_columns,
 };
+use crate::drag_drop::DraggedFiles;
 use crate::file_manager::{execute, panel_width};
 use crate::theme::{Colors, Theme};
 use crate::zoom::{Zoom, rems_from_px, scaled};
@@ -75,8 +77,26 @@ pub struct PanelView {
     /// The Git branch shown at the right of the path header
     /// (`file_manager/git.rs`).
     git: Option<(SharedString, bool)>,
+    /// Whether rows drag their files out and dropped files show where they
+    /// go (`drag_drop::SUPPORTED`; app tests turn it on).
+    pub drag_and_drop: bool,
+    /// Files from another app over this panel: their paths...
+    drop_over: Option<Vec<PathBuf>>,
+    /// ...and the folder row they are over (its index and name).
+    drop_row: Option<(usize, OsString)>,
     _subscriptions: Vec<Subscription>,
 }
+
+/// Files another app dropped on this panel: into the folder `into` (a
+/// row's name) or else the panel's own.
+pub enum PanelEvent {
+    Dropped {
+        into: Option<OsString>,
+        paths: Vec<PathBuf>,
+    },
+}
+
+impl EventEmitter<PanelEvent> for PanelView {}
 
 struct Revealed {
     tab: usize,
@@ -110,6 +130,9 @@ impl PanelView {
             split: crate::file_manager::START_SPLIT,
             focus,
             git: None,
+            drag_and_drop: crate::drag_drop::SUPPORTED,
+            drop_over: None,
+            drop_row: None,
             _subscriptions: vec![subscription, zoom],
         }
     }
@@ -306,7 +329,7 @@ impl PanelView {
         range: Range<usize>,
         window: &Window,
         cx: &mut Context<Self>,
-    ) -> Vec<Div> {
+    ) -> Vec<Stateful<Div>> {
         let (columns, widths) = self.columns(window, cx);
         let side = self.side;
         let colors = &Theme::get(cx).colors;
@@ -314,16 +337,60 @@ impl PanelView {
         let panel = commander.panel(side);
         let bright = self.cursor_bright(window, cx);
         let icons = commander.shows_icons();
+        // Only files on this machine can be handed to another app.
+        let drags = self.drag_and_drop && !panel.in_archive() && !panel.is_remote();
+        let drop_row = self
+            .drop_row
+            .as_ref()
+            .filter(|_| self.drag_and_drop)
+            .map(|(ix, _)| *ix);
         range
             .map(|ix| {
                 let entry = &panel.entries()[ix];
+                // The folder dropped files would go into: lit like the
+                // bright cursor bar.
+                let target = drop_row == Some(ix);
                 let row = RowState {
-                    cursor: (ix == panel.cursor()).then_some(bright),
+                    cursor: if target {
+                        Some(true)
+                    } else {
+                        (ix == panel.cursor()).then_some(bright)
+                    },
                     selected: panel.is_selected(entry),
                 };
                 let icon = icons.then(|| icon_slot(commander.icon(side, entry), side, ix));
+                let folder = entry.kind == EntryKind::Dir;
+                let name = entry.name.clone();
                 entry_row(entry, row, colors, &columns, &widths, icon)
+                    .id(("row", ix))
                     .debug_selector(|| format!("row-{}-{ix}", side_name(side)))
+                    .when(drags && entry.kind != EntryKind::Parent, |row| {
+                        row.on_drag(
+                            DraggedFiles {
+                                commander: self.commander.clone(),
+                                side,
+                                name: name.clone(),
+                            },
+                            |drag, _, _, cx| drag.preview(cx),
+                        )
+                        .external_drag_payload(|drag: &DraggedFiles, _, cx| drag.payload(cx))
+                    })
+                    // Not `on_drop`: see `drop_catcher`.
+                    .when(folder, |row| {
+                        row.on_drag_move(cx.listener(
+                            move |this, event: &DragMoveEvent<ExternalPaths>, _, cx| {
+                                let over = event.bounds.contains(&event.event.position);
+                                let here = this.drop_row.as_ref().map(|(at, _)| *at) == Some(ix);
+                                if over && !here {
+                                    this.drop_row = Some((ix, name.clone()));
+                                    cx.notify();
+                                } else if !over && here {
+                                    this.drop_row = None;
+                                    cx.notify();
+                                }
+                            },
+                        ))
+                    })
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
@@ -572,6 +639,11 @@ impl PanelView {
 
 impl Render for PanelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // The files went elsewhere, or out of the window.
+        if !cx.has_active_drag() {
+            self.drop_over = None;
+            self.drop_row = None;
+        }
         let tabs = self.render_tabs(cx);
         let colors = &Theme::get(cx).colors;
         let commander = self.commander.read(cx);
@@ -680,7 +752,13 @@ impl Render for PanelView {
 
         // The same quiet border on both sides: the active one shows by its
         // path header, its front tab and its cursor bar.
-        let border = colors.border;
+        // Files from another app over the panel, not over a folder row,
+        // go into its folder.
+        let border = if self.drag_and_drop && self.drop_over.is_some() && self.drop_row.is_none() {
+            colors.accent
+        } else {
+            colors.border
+        };
         let panel_bg = colors.panel_bg;
         let entry_count = panel.entries().len();
 
@@ -714,7 +792,80 @@ impl Render for PanelView {
             .child(list)
             .child(footer);
 
-        div().size_full().flex().flex_col().child(tabs).child(body)
+        div()
+            .size_full()
+            .relative()
+            .flex()
+            .flex_col()
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<ExternalPaths>, _, cx| {
+                    let over = event.bounds.contains(&event.event.position);
+                    if over != this.drop_over.is_some() {
+                        this.drop_over = over.then(|| event.drag(cx).paths().to_vec());
+                        cx.notify();
+                    }
+                }),
+            )
+            .child(tabs)
+            .child(body)
+            .child(self.drop_catcher(cx))
+    }
+}
+
+impl PanelView {
+    /// Where dropped files would go now: over the panel, and over which
+    /// folder row.
+    #[cfg(test)]
+    pub(crate) fn drop_target(&self) -> (bool, Option<usize>) {
+        (
+            self.drop_over.is_some(),
+            self.drop_row.as_ref().map(|(ix, _)| *ix),
+        )
+    }
+
+    /// Takes a drop of another app's files anywhere on the panel, unless
+    /// something (a dialog) is over it. Not gpui's `on_drop`: it drops
+    /// nothing while the last input was a key, since a drag from Finder
+    /// sends no mouse move that would end that (gpui 0.3.0,
+    /// `Window::dispatch_event`), and after typing here and switching to
+    /// Finder with Cmd-Tab every drop would be lost.
+    fn drop_catcher(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.weak_entity();
+        canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Bubble
+                        || !hitbox.is_hovered_at(event.position, window)
+                    {
+                        return;
+                    }
+                    if view
+                        .update(cx, |this, cx| this.dropped(cx))
+                        .unwrap_or(false)
+                    {
+                        cx.stop_active_drag(window);
+                    }
+                });
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+    }
+
+    /// Files another app dropped here, into the folder row they were over
+    /// or else the panel's own: `FileManager` copies them (or says it
+    /// can't). Returns whether there were any.
+    fn dropped(&mut self, cx: &mut Context<Self>) -> bool {
+        let into = self.drop_row.take().map(|(_, name)| name);
+        let Some(paths) = self.drop_over.take() else {
+            return false;
+        };
+        cx.emit(PanelEvent::Dropped { into, paths });
+        cx.notify();
+        true
     }
 }
 

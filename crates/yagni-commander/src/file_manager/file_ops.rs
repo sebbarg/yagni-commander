@@ -130,6 +130,9 @@ pub(crate) struct RunningJob {
     /// Ctrl-V of a cut: the clipboard's id, forgotten once the move is
     /// complete.
     pub(super) pasted_cut: Option<u64>,
+    /// A drop from another app: the target panel's selection is no
+    /// source, so a complete copy leaves it.
+    pub(super) keeps_selection: bool,
 }
 
 /// A private copy of an archive entry for the viewer, or (`open`, Enter) for
@@ -706,6 +709,7 @@ impl FileManager {
             editing: None,
             then_edit: None,
             pasted_cut: None,
+            keeps_selection: false,
         });
         cx.spawn_in(window, async move |this, cx| {
             loop {
@@ -1151,7 +1155,11 @@ impl FileManager {
             self.forget_cut(running.pasted_cut, cx);
         }
         // Shift-F5 (a copy with a name to select) ignored the selection.
-        if matches!(running.kind, Kind::Copy | Kind::Pack) && complete && running.select.is_none() {
+        if matches!(running.kind, Kind::Copy | Kind::Pack)
+            && complete
+            && running.select.is_none()
+            && !running.keeps_selection
+        {
             self.commander.update(cx, |commander, _| {
                 commander.clear_selection(running.source, &running.source_dir)
             });

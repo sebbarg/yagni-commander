@@ -70,6 +70,7 @@ The newest Mesa has the opposite problem for now: built with LLVM 22 (Fedora 44,
 - Menus from the keyboard: on Linux F10, Alt alone or Alt and a menu's underlined letter open them. On macOS the menus are in the system menu bar, which the app can't open itself: turn on System Settings > Keyboard > Keyboard Shortcuts… > Keyboard > "Move focus to the menu bar" (Ctrl-F2, with Fn on most Mac keyboards), then use the arrow keys, Enter and Escape.
 - A command palette (Ctrl-Shift-P, Cmd-Shift-P on macOS), as in VS Code: type a few letters of any command, see its key, press Enter to run it.
 - Copy, move and delete run in the background with progress, Cancel and a prompt per conflict.
+- Drag and drop with Finder (macOS only): drag rows out, drop files on a panel or a folder; both always copy.
 - Type to jump: a quick search box finds names starting with what you type.
 - A mounts dropdown per panel (Alt-F1, Alt-F2, or the folder button before the path): Root, USB drives and network mounts (and Home, if it is a filesystem of its own), without the system's own mounts.
 - Open with (Shift-Enter): pick the application for a file from the ones your desktop (or macOS) registers for its type.

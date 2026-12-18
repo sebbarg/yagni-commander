@@ -237,6 +237,33 @@ impl FileManager {
             (None, Some(paths)) => (Kind::Copy, paths, None, None, None),
             (None, None) => return,
         };
+        if !self.copy_into(kind, sources, archive, dir, "Cannot paste", window, cx) {
+            return;
+        }
+        if let Some(running) = &mut self.job {
+            if let Some((source, source_dir)) = origin {
+                running.source = source;
+                running.source_dir = source_dir;
+            }
+            running.pasted_cut = cut;
+        }
+    }
+
+    /// Copies or moves `sources` into `dir`, as Ctrl-V and a drop do,
+    /// through F5's or F6's job. Into the folder they are in, one copied
+    /// entry asks for a name like Shift-F5 and anything else is refused
+    /// with `refused` as the title. Returns whether the job started.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn copy_into(
+        &mut self,
+        kind: Kind,
+        sources: Vec<PathBuf>,
+        archive: Option<FromArchive>,
+        dir: PathBuf,
+        refused: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         // Inside an archive the sources' folder is the archive's, never a
         // real one, so it can't be the panel's.
         let here = archive.is_none()
@@ -250,17 +277,17 @@ impl FileManager {
                     self.copy_beside(one.clone(), is_dir, window, cx);
                 }
                 _ => show_error(
-                    "Cannot paste",
+                    refused,
                     "The entries are already in this folder.",
                     Some(self.focus.clone()),
                     window,
                     cx,
                 ),
             }
-            return;
+            return false;
         }
         if self.refuse_second_job(window, cx) {
-            return;
+            return false;
         }
         let started = copy_operation(archive.as_ref(), kind, sources, Destination::Into(dir))
             .and_then(|operation| self.start_job(kind, operation, window, cx));
@@ -270,19 +297,17 @@ impl FileManager {
                 _ => "Cannot copy",
             };
             show_error(title, e.to_string(), Some(self.focus.clone()), window, cx);
-            return;
+            return false;
         }
-        if let Some(running) = &mut self.job {
-            if let Some((source, source_dir)) = origin {
-                running.source = source;
-                running.source_dir = source_dir;
-            }
-            running.pasted_cut = cut;
-        }
+        true
     }
 
     /// Nothing is pasted into an archive or search results.
-    fn refuse_read_only_target(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn refuse_read_only_target(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         self.refuse_in_archive(window, cx) || self.refuse_in_results(window, cx)
     }
 }
