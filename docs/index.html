@@ -78,6 +78,13 @@ code { color: var(--text); background: var(--header-bg); padding: .1em .35em; bo
 
 /* Hero */
 .hero { padding-top: clamp(32px, 6vw, 64px); }
+/* The About box's picture, at its own 320x80 pixel grid: scaled up without smoothing. */
+.banner {
+  display: block; width: 100%; height: auto; aspect-ratio: 4 / 1;
+  image-rendering: pixelated;
+  border-radius: 8px; border: 1px solid var(--raised-border);
+  margin: clamp(32px, 6vw, 56px) 0 0;
+}
 .title { display: flex; align-items: center; gap: 18px; margin: 0 0 20px; }
 .title img { width: 64px; height: 64px; flex: none; }
 h1 {
@@ -275,7 +282,7 @@ footer p { max-width: none; margin: 0 0 6px; }
 @media (max-width: 560px) {
   body { font-size: 16px; }
   .title img { width: 48px; height: 48px; }
-  .keymap div { grid-template-columns: 7.5em 1fr; }
+  .keymap div { grid-template-columns: 8.4em 1fr; }
   .listing { height: 312px; }
 }
 </style>
@@ -319,9 +326,9 @@ footer p { max-width: none; margin: 0 0 6px; }
 <main>
   <section class="wrap part" id="keys">
     <h2>The keys your fingers already know</h2>
-    <p class="sub">Total Commander's keymap, on every platform. Ctrl, not Cmd, on the Mac, so the same muscle memory works on both.</p>
+    <p class="sub">Total Commander's keymap, the same on every platform. Ctrl works on the Mac too, and Cmd wherever Ctrl does, so the same muscle memory works on both.</p>
     <dl class="keymap">
-      <div><dt><kbd>F3</kbd></dt><dd>View. Multi-GB files open instantly, as text, hex or formatted Markdown.</dd></div>
+      <div><dt><kbd>F3</kbd></dt><dd>View. Multi-GB files open instantly, as text or hex, source code in syntax colors, formatted Markdown or pictures.</dd></div>
       <div><dt><kbd>F4</kbd></dt><dd>Edit in your own editor, such as <code>code --wait</code>.</dd></div>
       <div><dt><kbd>F5</kbd> <kbd>F6</kbd></dt><dd>Copy or move to the other panel, in the background, with a prompt per conflict.</dd></div>
       <div><dt><kbd>F7</kbd></dt><dd>New folder. <code>a/b/c</code> makes all three.</dd></div>
@@ -337,6 +344,8 @@ footer p { max-width: none; margin: 0 0 6px; }
       <div><dt><kbd>Alt-Z</kbd> <kbd>Ctrl-U</kbd></dt><dd>Show this folder on the other side, or swap the sides.</dd></div>
       <div><dt><kbd>Shift-Enter</kbd></dt><dd>Open with any application your desktop registers for the file.</dd></div>
       <div><dt><kbd>Ctrl-Shift-T</kbd></dt><dd>Open a terminal in the current folder.</dd></div>
+      <div><dt><kbd>Alt-Shift-Enter</kbd></dt><dd>Count every folder's size into the Size column.</dd></div>
+      <div><dt><kbd>Ctrl-Shift-P</kbd></dt><dd>The command palette: type a few letters of any command, see its key, run it.</dd></div>
     </dl>
     <p class="sub" style="margin-top:22px">The full keymap is in the <a href="https://github.com/sebbarg/yagni-commander/blob/main/SPEC.md#keyboard">spec</a>.</p>
   </section>
@@ -354,7 +363,7 @@ footer p { max-width: none; margin: 0 0 6px; }
       </div>
       <div>
         <h3><i class="i" aria-hidden="true">&#xf48a;</i> A viewer for big files</h3>
-        <p>F3 reads by byte position, never the whole file, so a 10 GB log opens at once. Search, select and copy, switch to hex, or read Markdown formatted with its local images.</p>
+        <p>F3 reads by byte position, never the whole file, so a 10 GB log opens at once. Search, select and copy, switch to hex, read source code in syntax colors or Markdown with its local images, and flip through a folder's pictures.</p>
       </div>
       <div>
         <h3><i class="i" aria-hidden="true">&#xf410;</i> Archives as folders</h3>
@@ -378,7 +387,7 @@ footer p { max-width: none; margin: 0 0 6px; }
       </div>
       <div>
         <h3><i class="i" aria-hidden="true">&#xe6b2;</i> Plain settings</h3>
-        <p>Six themes, two zoom levels and a TOML config file you can edit by hand. An optional log records every file operation. The only request it makes on its own is the update check, which a switch in Settings turns off.</p>
+        <p>Six themes, separate zoom for the window and the viewer, and a TOML config file you can edit by hand. An optional log records every file operation. The only request it makes on its own is the update check, which a switch in Settings turns off.</p>
       </div>
     </div>
   </section>
@@ -434,7 +443,9 @@ footer p { max-width: none; margin: 0 0 6px; }
 <footer class="wrap"><div class="rule">
   <p>Written in Rust with <a href="https://github.com/zed-industries/zed/tree/main/crates/gpui">gpui</a>, Zed's UI framework. MIT licensed.</p>
   <p><a href="https://github.com/sebbarg/yagni-commander">GitHub</a> &nbsp; <a href="https://github.com/sebbarg/yagni-commander/issues">Report a bug</a> &nbsp; <a href="https://github.com/sebbarg/yagni-commander/blob/main/THIRD-PARTY-NOTICES.md">Fonts and third-party notices</a></p>
-</div></footer>
+</div>
+  <img class="banner" src="yagni-front.png" alt="" width="320" height="80" loading="lazy">
+</footer>
 
 <script>
 (() => {
@@ -513,7 +524,7 @@ footer p { max-width: none; margin: 0 0 6px; }
           F("dotfiles-main.zip", "48.2 KiB", "2026-11-01 13:05"),
           F("holiday.jpg", "4.6 MiB", "2026-08-02 17:12"),
           F("talk-recording.mp4", "1.8 GiB", "2026-10-22 16:30"),
-          F("yagni-commander-1.9.1-linux-x86_64.tar.gz", "11.7 MiB", "2026-11-05 20:51"),
+          F("yagni-commander-1.30.0-linux-x86_64.tar.gz", "11.7 MiB", "2026-11-05 20:51"),
         ]),
         D("Music", "2026-10-04 18:38", []),
         D("Pictures", "2026-10-04 20:30", [F("screenshot.png", "412.0 KiB", "2026-11-03 11:20")]),

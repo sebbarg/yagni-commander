@@ -4,7 +4,7 @@ yagni-commander includes the following third-party material.
 
 ## About box picture
 
-`crates/yagni-commander/assets/about.jpg` was generated with Google's Nano Banana image model (Gemini) and scaled to 1024x256. Google claims no ownership of generated content (Gemini API Additional Terms). No copyright is claimed for it.
+`crates/yagni-commander/assets/about.jpg` was generated with Google's Nano Banana image model (Gemini) and scaled to 1024x256. `docs/yagni-front.png`, the landing page's banner, is the same picture at its own 320x80 pixel grid. Google claims no ownership of generated content (Gemini API Additional Terms). No copyright is claimed for it.
 
 ## Symbols Nerd Font Mono
 
