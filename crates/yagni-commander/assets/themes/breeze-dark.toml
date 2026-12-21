@@ -1,0 +1,50 @@
+# Breeze Dark (KDE Plasma 6's color scheme, BreezeDark.colors; source mode from
+# Kate's Breeze Dark). Colors are named by role, not hue.
+# Hex values: #rgb, #rgba, #rrggbb or #rrggbbaa.
+# Every text color reaches WCAG AA (4.5:1) on the backgrounds it is drawn on
+# (checked by the theme tests): the lists are Breeze's view color, the window
+# and the inactive headers its window color, headers, popups and dialogs its
+# button color. Text on the accent is dark (Breeze's white on its blue is
+# 2.3:1), text_dim and hidden sit between its inactive gray and the
+# backgrounds, and error is its red lifted (dialogs are drawn on the popups'
+# color).
+name = "Breeze Dark"
+mode = "dark"
+
+[colors]
+window_bg = "#202326"
+panel_bg = "#141618"
+dialog_bg = "#292c30"
+header_bg = "#202326"
+header_active_bg = "#292c30"
+popup_bg = "#292c30"
+raised_border = "#55585c"
+border = "#292c30"
+text = "#fcfcfc"
+text_secondary = "#a1a9b1"
+text_dim = "#8f979f"
+directory = "#3daee9"
+symlink = "#1abc9c"
+hidden = "#8f979f"
+accent = "#3daee9"
+text_on_accent = "#141618"
+cursor_inactive_bg = "#292c30"
+selected = "#f67400"
+text_on_selected = "#141618"
+error = "#e2727d"
+warning = "#f67400"
+success = "#27ae60"
+info = "#1d99f3"
+# The F3 viewer's source mode (Kate's Breeze Dark: keywords its control flow
+# yellow, since it marks the others only by bold; functions its lighter purple
+# (#8e44ad is 3.1:1); the comment and type colors lifted from #7a7c7d and
+# #2980b9 to reach 4.5:1; punctuation Breeze's inactive gray, not Kate's
+# operator green, so brackets and commas recede).
+syntax_keyword = "#fdbc4b"
+syntax_string = "#f44f4f"
+syntax_comment = "#7f8182"
+syntax_type = "#3687bd"
+syntax_function = "#af81ff"
+syntax_constant = "#f67400"
+syntax_property = "#27aeae"
+syntax_punctuation = "#a1a9b1"

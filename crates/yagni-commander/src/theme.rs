@@ -13,17 +13,19 @@ const TOKYO_NIGHT: &str = include_str!("../assets/themes/tokyo-night.toml");
 const GRUVBOX_DARK: &str = include_str!("../assets/themes/gruvbox-dark.toml");
 const EVERFOREST_DARK: &str = include_str!("../assets/themes/everforest-dark.toml");
 const DRACULA: &str = include_str!("../assets/themes/dracula.toml");
+const BREEZE_DARK: &str = include_str!("../assets/themes/breeze-dark.toml");
 const CATPPUCCIN_LATTE: &str = include_str!("../assets/themes/catppuccin-latte.toml");
 const CLASSIC: &str = include_str!("../assets/themes/classic.toml");
 
 /// The built-in themes: (id, file), Tokyo Night (the default) first, then
 /// the other dark ones, then the light ones. The id is what the config's
 /// `theme` key holds.
-pub const BUILTIN: [(&str, &str); 6] = [
+pub const BUILTIN: [(&str, &str); 7] = [
     ("tokyo-night", TOKYO_NIGHT),
     ("gruvbox-dark", GRUVBOX_DARK),
     ("everforest-dark", EVERFOREST_DARK),
     ("dracula", DRACULA),
+    ("breeze-dark", BREEZE_DARK),
     ("catppuccin-latte", CATPPUCCIN_LATTE),
     ("classic", CLASSIC),
 ];
@@ -499,6 +501,7 @@ mod tests {
                 ("gruvbox-dark", "Gruvbox Dark".to_owned()),
                 ("everforest-dark", "Everforest Dark".to_owned()),
                 ("dracula", "Dracula".to_owned()),
+                ("breeze-dark", "Breeze Dark".to_owned()),
                 ("catppuccin-latte", "Catppuccin Latte".to_owned()),
                 ("classic", "Classic".to_owned()),
             ]
@@ -507,6 +510,7 @@ mod tests {
         assert_eq!(Theme::builtin("gruvbox-dark").unwrap().mode, Mode::Dark);
         assert_eq!(Theme::builtin("everforest-dark").unwrap().mode, Mode::Dark);
         assert_eq!(Theme::builtin("dracula").unwrap().mode, Mode::Dark);
+        assert_eq!(Theme::builtin("breeze-dark").unwrap().mode, Mode::Dark);
         assert_eq!(
             Theme::builtin("catppuccin-latte").unwrap().mode,
             Mode::Light
