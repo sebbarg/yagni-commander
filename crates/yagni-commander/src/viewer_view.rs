@@ -570,10 +570,10 @@ impl ViewerView {
             .unwrap_or(8.0)
             .max(1.0);
         let viewport = window.viewport_size();
-        let padding = padding(cx);
+        let padding = padding(window, cx);
         let width = f32::from(viewport.width) - 2.0 * padding - scrollbar_width(cx);
-        let height = f32::from(viewport.height) - 2.0 * padding - status_height(cx);
-        let rows = (height / line_height(cx)).floor().max(1.0) as usize;
+        let height = f32::from(viewport.height) - 2.0 * padding - status_height(window, cx);
+        let rows = (height / line_height(window, cx)).floor().max(1.0) as usize;
         let cols = (width / char_width).floor().max(1.0) as u32;
         (rows, cols, char_width)
     }
@@ -781,8 +781,9 @@ impl ViewerView {
     /// Scrollbar track geometry in window coordinates: (top, height). The
     /// layout is fixed (padding, status line), so it follows from the window.
     fn track(window: &Window, cx: &App) -> (f32, f32) {
-        let padding = padding(cx);
-        let height = f32::from(window.viewport_size().height) - 2.0 * padding - status_height(cx);
+        let padding = padding(window, cx);
+        let height =
+            f32::from(window.viewport_size().height) - 2.0 * padding - status_height(window, cx);
         (padding, height.max(1.0))
     }
 
@@ -808,7 +809,7 @@ impl ViewerView {
     fn on_wheel(&mut self, event: &gpui_kit::ScrollEvent, window: &Window, cx: &mut Context<Self>) {
         if self.picture.is_some() {
             // Moves a zoomed picture, both axes at once (no rows to keep).
-            let delta = event.delta.pixel_delta(px(line_height(cx)));
+            let delta = event.delta.pixel_delta(px(line_height(window, cx)));
             self.pan_picture((-f32::from(delta.x), -f32::from(delta.y)), window, cx);
             return;
         }
@@ -817,7 +818,7 @@ impl ViewerView {
             cx.notify();
             return;
         }
-        let line = line_height(cx);
+        let line = line_height(window, cx);
         let delta = event.delta.pixel_delta(px(line));
         let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
         // One axis per event, the larger, like gpui's own scrolling: a
@@ -1180,7 +1181,7 @@ impl Render for ViewerView {
             .size_full()
             .relative()
             .child(viewer)
-            .children(self.render_language(cx))
+            .children(self.render_language(window, cx))
     }
 }
 
@@ -1190,18 +1191,25 @@ fn at_level(px_at_base: f32, cx: &App) -> f32 {
     scaled(px_at_base, Zoom::get(cx).viewer)
 }
 
-/// A row's height in px at the viewer level.
-fn line_height(cx: &App) -> f32 {
-    at_level(LINE_HEIGHT, cx)
+/// `at_level`, rounded to whole device pixels as gpui's layout rounds the
+/// sizes it draws. Unrounded, the difference adds up over the rows, and the
+/// mouse hits another row than the one under it.
+fn drawn_at_level(px_at_base: f32, window: &Window, cx: &App) -> f32 {
+    f32::from(window.pixel_snap(px(at_level(px_at_base, cx))))
 }
 
-/// The padding around the rows, in px at the viewer level.
-fn padding(cx: &App) -> f32 {
-    at_level(PADDING, cx)
+/// A row's height in px at the viewer level, as drawn.
+fn line_height(window: &Window, cx: &App) -> f32 {
+    drawn_at_level(LINE_HEIGHT, window, cx)
 }
 
-fn status_height(cx: &App) -> f32 {
-    at_level(STATUS_HEIGHT, cx)
+/// The padding around the rows, in px at the viewer level, as drawn.
+fn padding(window: &Window, cx: &App) -> f32 {
+    drawn_at_level(PADDING, window, cx)
+}
+
+fn status_height(window: &Window, cx: &App) -> f32 {
+    drawn_at_level(STATUS_HEIGHT, window, cx)
 }
 
 /// At the UI level, like every other scrollbar's.

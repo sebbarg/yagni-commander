@@ -187,10 +187,10 @@ fn display_side(window: &Window, cx: &App) -> Option<f32> {
 /// layout is fixed, as for the text's area), in points.
 fn area(window: &Window, cx: &App) -> (f32, f32) {
     let v = window.viewport_size();
-    let padding = padding(cx);
+    let padding = padding(window, cx);
     (
         (f32::from(v.width) - 2.0 * padding).max(1.0),
-        (f32::from(v.height) - 2.0 * padding - status_height(cx)).max(1.0),
+        (f32::from(v.height) - 2.0 * padding - status_height(window, cx)).max(1.0),
     )
 }
 

@@ -141,12 +141,12 @@ impl ViewerView {
     /// the scrollbar).
     pub(super) fn text_area(window: &Window, cx: &App) -> Bounds<Pixels> {
         let v = window.viewport_size();
-        let padding = padding(cx);
+        let padding = padding(window, cx);
         Bounds::new(
             point(px(padding), px(padding)),
             size(
                 v.width - px(2.0 * padding + scrollbar_width(cx)),
-                v.height - px(2.0 * padding + status_height(cx)),
+                v.height - px(2.0 * padding + status_height(window, cx)),
             ),
         )
     }
@@ -156,7 +156,7 @@ impl ViewerView {
     /// row: that row and a column past its end.
     fn hit(&self, p: Point<Pixels>, window: &Window, cx: &App) -> Option<(usize, f32)> {
         let area = Self::text_area(window, cx);
-        let line = line_height(cx);
+        let line = line_height(window, cx);
         let last = self.drawn.len().checked_sub(1)?;
         let y = f32::from(p.y - area.origin.y);
         let mut x = f32::from(p.x - area.origin.x) / self.char_width;
@@ -303,7 +303,7 @@ impl ViewerView {
             self.autoscrolling = false;
             return false;
         }
-        let rows = (1 + (y.abs() / line_height(cx)) as usize).min(MAX_ROWS_PER_TICK);
+        let rows = (1 + (y.abs() / line_height(window, cx)) as usize).min(MAX_ROWS_PER_TICK);
         if y > 0.0 {
             self.down(rows, cx);
         } else if y < 0.0 {

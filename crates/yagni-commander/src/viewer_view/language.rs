@@ -226,7 +226,7 @@ impl Render for LanguagePopup {
             // Above the status line (`render_language`), clear of the top.
             .max_h(
                 (window.viewport_size().height
-                    - px(status_height(cx) + padding(cx) / 2.0 + POPUP_MARGIN))
+                    - px(status_height(window, cx) + padding(window, cx) / 2.0 + POPUP_MARGIN))
                 .max(px(0.0)),
             )
             .pb(rems_from_px(4.0))
@@ -344,13 +344,17 @@ impl ViewerView {
     }
 
     /// The popup, over the text above the status line's right end.
-    pub(super) fn render_language(&self, cx: &gpui_kit::App) -> Option<impl IntoElement> {
+    pub(super) fn render_language(
+        &self,
+        window: &Window,
+        cx: &gpui_kit::App,
+    ) -> Option<impl IntoElement> {
         let (popup, _) = self.language.as_ref()?;
         Some(
             div()
                 .absolute()
-                .right(px(padding(cx)))
-                .bottom(px(status_height(cx) + padding(cx) / 2.0))
+                .right(px(padding(window, cx)))
+                .bottom(px(status_height(window, cx) + padding(window, cx) / 2.0))
                 .child(popup.clone()),
         )
     }

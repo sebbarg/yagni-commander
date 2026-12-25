@@ -1370,6 +1370,30 @@ mod select {
         drag(from, to, &mut cx);
         assert_eq!(selection(&viewer, &mut cx), Some(5..12));
     }
+
+    #[gpui_kit::test]
+    fn a_click_hits_the_last_row_at_every_zoom(cx: &mut TestAppContext) {
+        // gpui draws a row at whole device pixels: a hit test with the
+        // unrounded height drifts, row by row, off the row under the mouse.
+        let (_tmp, viewer, mut cx) = view(&numbered(1000), cx);
+        cx.simulate_resize(gpui_kit::size(px(900.0), px(1400.0)));
+        for _ in 0..6 {
+            cx.simulate_keystrokes("ctrl--");
+        }
+        for level in 10..=32 {
+            cx.run_until_parked();
+            let zoom = cx.update(|_, cx| crate::zoom::Zoom::get(cx).viewer);
+            assert_eq!(zoom, level as f32);
+            let last = viewer.read_with(&cx, |v, _| v.screen_rows()) - 1;
+            let p = at(&viewer, last, 0.1, &mut cx);
+            // A double click: the row's first word.
+            clicks(p, 2, false, &mut cx);
+            let start = viewer.read_with(&cx, |v, _| v.drawn[last].start);
+            let hit = selection(&viewer, &mut cx).map(|word| word.start);
+            assert_eq!(hit, Some(start), "row {last} at {level} px");
+            cx.simulate_keystrokes("ctrl-=");
+        }
+    }
 }
 
 mod zoom {
