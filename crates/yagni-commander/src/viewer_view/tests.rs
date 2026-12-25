@@ -2699,6 +2699,33 @@ mod image_mode {
     const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20">
         <rect width="40" height="20" fill="#336699"/></svg>"##;
 
+    /// The mouse cursor's shape at the center of `selector`, if one is set.
+    fn cursor_over(selector: &'static str, vcx: &mut VisualTestContext) -> Option<String> {
+        let p = bounds_of(vcx, selector).center();
+        vcx.simulate_mouse_move(p, None::<gpui_kit::MouseButton>, Default::default());
+        let id = vcx.update(|window, _| window.window_handle().window_id().as_u64());
+        // Outside the window's update: gpui lists one being updated by id only.
+        let state = (**vcx).update(|cx| cx.debug_state());
+        let windows = state["windows"].as_array().unwrap();
+        let window = windows.iter().find(|w| w["id"] == id).unwrap();
+        window["cursor_style"].as_str().map(str::to_owned)
+    }
+
+    #[gpui_kit::test]
+    fn the_mouse_is_an_i_beam_over_text_only(cx: &mut TestAppContext) {
+        let (_tmp, _viewer, mut vcx) = open_named("a.png", &png(3, 2), None, cx);
+        assert_eq!(cursor_over("viewer-picture-area", &mut vcx), None);
+        for mode in ["t", "h"] {
+            vcx.simulate_keystrokes(mode);
+            let over = cursor_over("viewer-row-0", &mut vcx);
+            assert_eq!(over.as_deref(), Some("IBeam"), "{mode}");
+            assert_eq!(cursor_over("viewer-scrollbar", &mut vcx), None, "{mode}");
+            assert_eq!(cursor_over("viewer-status", &mut vcx), None, "{mode}");
+        }
+        vcx.simulate_keystrokes("i");
+        assert_eq!(cursor_over("viewer-picture-area", &mut vcx), None);
+    }
+
     #[gpui_kit::test]
     fn an_svg_opens_in_image_mode_and_is_drawn_for_its_zoom(cx: &mut TestAppContext) {
         let (_tmp, viewer, mut vcx) = open_named("a.svg", SVG.as_bytes(), None, cx);

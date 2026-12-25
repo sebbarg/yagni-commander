@@ -1133,6 +1133,7 @@ impl Render for ViewerView {
                                         .flex_1()
                                         .min_w_0()
                                         .overflow_hidden()
+                                        .cursor_text()
                                         .font_family(mono)
                                         .text_size(rems_from_px(MONO_SIZE))
                                         .line_height(rems_from_px(LINE_HEIGHT))
