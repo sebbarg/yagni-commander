@@ -10373,6 +10373,58 @@ mod connect {
         yagni_commander_core::remote::path_of(host, here.as_os_str().as_bytes())
     }
 
+    fn left_tabs(
+        commander: &Entity<Commander>,
+        cx: &mut VisualTestContext,
+    ) -> Vec<std::path::PathBuf> {
+        commander.read_with(cx, |c, _| {
+            let tabs = c.tabs(Side::Left).iter();
+            tabs.map(|p| p.path().to_path_buf()).collect()
+        })
+    }
+
+    #[gpui_kit::test]
+    fn ctrl_f_opens_a_new_tab_also_on_a_host_already_open(cx: &mut TestAppContext) {
+        let (tmp, _home, commander, cx) = with_hosts(cx);
+        for _ in 0..2 {
+            cx.simulate_keystrokes("ctrl-f");
+            cx.run_until_parked();
+            cx.simulate_input("db");
+            cx.simulate_keystrokes("enter");
+            cx.run_until_parked();
+        }
+        let db = login_folder("db");
+        assert_eq!(
+            left_tabs(&commander, cx),
+            [tmp.path().to_path_buf(), db.clone(), db]
+        );
+    }
+
+    #[gpui_kit::test]
+    fn ctrl_d_changes_the_current_tab_to_a_host_and_back(cx: &mut TestAppContext) {
+        let (tmp, _home, commander, cx) = with_hosts(cx);
+        let cfg = tempfile::tempdir().unwrap();
+        let host = format!("sftp://db{}", tmp.path().display());
+        super::hotlist::use_hotlist(&tmp, &cfg, &[("&Host", &host)], cx);
+        cx.simulate_keystrokes("ctrl-d h");
+        cx.run_until_parked();
+        assert_eq!(left_tabs(&commander, cx), [std::path::PathBuf::from(&host)]);
+        cx.simulate_keystrokes("ctrl-d b");
+        cx.run_until_parked();
+        assert_eq!(left_tabs(&commander, cx), [tmp.path().join("b")]);
+        // A tab already on that host is left alone.
+        cx.simulate_keystrokes("ctrl-d h");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-t ctrl-d a");
+        cx.run_until_parked();
+        cx.simulate_keystrokes("ctrl-d h");
+        cx.run_until_parked();
+        let host = std::path::PathBuf::from(&host);
+        assert_eq!(left_tabs(&commander, cx), [host.clone(), host]);
+        let front = commander.read_with(cx, |c, _| c.tabs(Side::Left).index());
+        assert_eq!(front, 1, "still the tab the key was pressed in");
+    }
+
     #[gpui_kit::test]
     fn ctrl_f_lists_the_hosts_and_enter_opens_the_first(cx: &mut TestAppContext) {
         let (tmp, _home, commander, cx) = with_hosts(cx);

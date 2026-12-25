@@ -573,8 +573,7 @@ impl FileManager {
                 self.notice = None;
                 self.commander.update(cx, |c, cx| {
                     let dir = yagni_commander_core::hotlist::expand(&entry_path, c.home());
-                    // A host in a tab of its own; a local folder in place.
-                    c.connect(dir);
+                    c.go_to(dir);
                     cx.notify();
                 });
             }

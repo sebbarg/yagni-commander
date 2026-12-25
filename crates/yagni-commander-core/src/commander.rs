@@ -160,9 +160,6 @@ pub struct Commander {
     /// Tabs opened by [`Commander::connect`] whose first read is pending:
     /// each closes again if that read fails or is cancelled.
     connecting: Vec<PanelId>,
-    /// A folder to go to once a connecting tab is connected (Connect to it
-    /// meanwhile).
-    then_go_to: Option<(PanelId, PathBuf)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,7 +255,6 @@ impl Commander {
             hidden_columns: Vec::new(),
             icons: true,
             connecting: Vec::new(),
-            then_go_to: None,
         }
     }
 
@@ -522,20 +518,10 @@ impl Commander {
         let id = panel.id();
         let connecting = self.connecting.contains(&id);
         self.connecting.retain(|c| *c != id);
-        let then = self
-            .then_go_to
-            .take_if(|(waiting, _)| *waiting == id)
-            .map(|(_, dir)| dir);
         let panel = self.panel_at_mut(at);
         match result {
             Ok(listing) => {
                 panel.apply_with(listing, loading.select.as_deref(), loading.travel, false);
-                if let Some(dir) = then
-                    && in_front
-                {
-                    self.go_to_on(at.0, dir);
-                    return true;
-                }
             }
             Err(e) => {
                 let error = format!("{}: {e}", loading.path.display());
@@ -583,16 +569,8 @@ impl Commander {
     /// Also stops a quiet re-read (one hung on a dead mount), without
     /// starting another.
     pub fn cancel_load(&mut self, side: Side) -> bool {
-        // A Connect tab given up on goes away again, with where it was to
-        // go next.
+        // A Connect tab given up on goes away again.
         let id = self.panel(side).id();
-        if self
-            .then_go_to
-            .as_ref()
-            .is_some_and(|(waiting, _)| *waiting == id)
-        {
-            self.then_go_to = None;
-        }
         if self.connecting.contains(&id) && self.panel(side).loading().is_some() {
             self.connecting.retain(|c| *c != id);
             self.panel_mut(side).take_loading();
@@ -626,48 +604,18 @@ impl Commander {
         true
     }
 
-    /// Connect (Ctrl-F) and a hotlist entry on a host: `dir` opens in a tab
-    /// of its own on the active side, so the folder shown stays in its tab
-    /// (owner, 2026-10-27). A tab there already on that host comes to the
-    /// front instead, and goes to `dir` when it names a folder. If the new
-    /// tab's first read fails or is cancelled, the tab closes again. A
-    /// local `dir` is a plain [`Commander::go_to`].
+    /// Connect (Ctrl-F): `dir`, a folder on a host, opens in a new tab on
+    /// the active side, also when a tab there is already on that host
+    /// (owner, 2026-12-25), so the folder shown stays in its tab. If the
+    /// new tab's first read fails or is cancelled, the tab closes again.
+    /// Like a command, ignored while the active panel is loading.
     pub fn connect(&mut self, dir: PathBuf) {
         let side = self.active;
-        let Some(location) = crate::remote::parse(&dir) else {
-            return self.go_to(dir);
-        };
         if self.panel(side).loading().is_some() {
             return;
         }
-        let host = location.host.to_owned();
-        let names_folder = !location.path.is_empty();
-        // A tab still connecting shows its old folder: its read counts.
-        let on_host = |path: &Path| crate::remote::parse(path).is_some_and(|l| l.host == host);
-        let existing = self
-            .tabs(side)
-            .iter()
-            .position(|p| on_host(p.path()) || p.loading().is_some_and(|l| on_host(&l.path)));
         self.error = None;
         self.search.clear();
-        if let Some(ix) = existing {
-            if self.tabs[side as usize].select(ix) {
-                self.bring_to_front(side);
-            }
-            let panel = self.panel(side);
-            // Where it is, or is about to be.
-            let shown = panel.loading().map_or(panel.path(), |l| l.path.as_path());
-            if names_folder && shown != dir {
-                if self.connecting.contains(&panel.id()) {
-                    // Still connecting: go there once it is.
-                    self.then_go_to = Some((panel.id(), dir));
-                } else {
-                    // A plain go_to (ignored while the tab reads a folder).
-                    self.go_to_on(side, dir);
-                }
-            }
-            return;
-        }
         let copy = self.panel(side).duplicate();
         self.connecting.push(copy.id());
         self.tabs[side as usize].open(copy);
@@ -697,10 +645,11 @@ impl Commander {
         }
     }
 
-    /// Ctrl-D: the active panel goes to `dir` (a hotlist entry) as a normal
-    /// navigation. Like a command, ignored while that panel is loading, and
-    /// ends the quick search. A failed read leaves the panel where it was
-    /// and sets [`Commander::error`].
+    /// Ctrl-D: the active panel's tab goes to `dir` (a hotlist entry), local
+    /// or on a host, as a normal navigation (owner, 2026-12-25). Like a
+    /// command, ignored while that panel is loading, and ends the quick
+    /// search. A failed read leaves the panel where it was and sets
+    /// [`Commander::error`].
     pub fn go_to(&mut self, dir: PathBuf) {
         self.go_to_on(self.active, dir);
     }
@@ -3804,7 +3753,7 @@ mod remote_tests {
     }
 
     #[test]
-    fn connect_opens_a_tab_and_reuses_one_on_the_same_host() {
+    fn connect_always_opens_a_new_tab() {
         use_local_server();
         let tmp = tempfile::tempdir().unwrap();
         fs::create_dir(tmp.path().join("sub")).unwrap();
@@ -3816,23 +3765,33 @@ mod remote_tests {
         assert_eq!(c.tabs(c.active()).index(), 1, "the new tab in front");
         assert_eq!(c.panel(c.active()).free_space(), None, "a remote folder");
         assert_eq!(c.panel(c.active()).space_dir(), None);
-        // Back to the local tab; connecting again finds the host's tab.
-        c.execute(Command::PrevTab);
+        // The tab on the host moves on; connecting again leaves it there.
+        c.go_to(top.join("sub"));
         c.run_loads_now();
-        c.connect(PathBuf::from("sftp://tabs"));
+        c.connect(top.clone());
         c.run_loads_now();
-        assert_eq!(c.tabs(c.active()).count(), 2);
-        assert_eq!(c.panel(c.active()).path(), top, "stays where it was");
-        // An entry naming a folder takes that tab there.
-        c.execute(Command::PrevTab);
-        c.connect(top.join("sub"));
+        let local = tmp.path().to_path_buf();
+        assert_eq!(tab_paths(&c), [local, top.join("sub"), top]);
+        assert_eq!(c.tabs(c.active()).index(), 2, "the new tab in front");
+    }
+
+    #[test]
+    fn go_to_stays_in_its_tab_to_a_host_and_back() {
+        use_local_server();
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("sub")).unwrap();
+        let mut c = Commander::new(tmp.path(), tmp.path(), true).unwrap();
+        let top = remote("in-place", tmp.path());
+        for dir in [top.clone(), top.join("sub"), tmp.path().join("sub")] {
+            c.go_to(dir.clone());
+            c.run_loads_now();
+            assert_eq!(tab_paths(&c), [dir]);
+        }
+        // A host folder that can't be read: the tab stays where it was.
+        c.go_to(top.join("gone"));
         c.run_loads_now();
-        assert_eq!(tab_paths(&c), [tmp.path().to_path_buf(), top.join("sub")]);
-        // A local folder is a plain go_to.
-        c.connect(tmp.path().join("sub"));
-        c.run_loads_now();
-        assert_eq!(c.tabs(c.active()).count(), 2);
-        assert_eq!(c.panel(c.active()).path(), tmp.path().join("sub"));
+        assert_eq!(tab_paths(&c), [tmp.path().join("sub")]);
+        assert!(c.error().is_some_and(|e| e.contains("No such file")));
     }
 
     #[test]
@@ -3877,74 +3836,10 @@ mod remote_tests {
         assert!(c.is_connecting(first));
         c.execute(Command::PrevTab);
         c.connect(remote("two", &tmp.path().join("gone")));
-        // Still connecting: Connect to the same host finds that tab.
-        c.execute(Command::PrevTab);
-        c.connect(remote("one", tmp.path()));
         assert_eq!(c.tabs(c.active()).count(), 3);
         c.run_loads_now();
         assert_eq!(tab_paths(&c), [tmp.path().to_path_buf()]);
         assert!(!c.is_connecting(first));
-    }
-
-    #[test]
-    fn a_folder_asked_for_while_connecting_is_gone_to_once_connected() {
-        use_local_server();
-        let tmp = tempfile::tempdir().unwrap();
-        fs::create_dir(tmp.path().join("sub")).unwrap();
-        let mut c = Commander::new(tmp.path(), tmp.path(), true).unwrap();
-        let top = remote("then", tmp.path());
-        c.connect(top.clone());
-        c.execute(Command::PrevTab);
-        c.connect(top.join("sub"));
-        c.run_loads_now();
-        assert_eq!(tab_paths(&c), [tmp.path().to_path_buf(), top.join("sub")]);
-    }
-
-    #[test]
-    fn a_folder_asked_for_is_forgotten_when_its_read_is_cancelled() {
-        use_local_server();
-        let tmp = tempfile::tempdir().unwrap();
-        fs::create_dir(tmp.path().join("a")).unwrap();
-        fs::create_dir(tmp.path().join("c")).unwrap();
-        let mut c = Commander::new(tmp.path(), tmp.path(), true).unwrap();
-        let top = remote("forget", tmp.path());
-        c.connect(top.clone());
-        c.execute(Command::PrevTab);
-        c.connect(top.join("a"));
-        assert!(c.cancel_load(c.active()), "gives up connecting");
-        c.run_loads_now();
-        // Connected tab later, a plain navigation: no stale folder.
-        c.connect(top.clone());
-        c.run_loads_now();
-        c.go_to(top.join("c"));
-        c.run_loads_now();
-        assert_eq!(c.panel(c.active()).path(), top.join("c"));
-    }
-
-    #[test]
-    fn connect_to_a_connected_tab_that_is_reading_leaves_no_stale_folder() {
-        use_local_server();
-        let tmp = tempfile::tempdir().unwrap();
-        for dir in ["a", "b", "c"] {
-            fs::create_dir(tmp.path().join(dir)).unwrap();
-        }
-        let mut c = Commander::new(tmp.path(), tmp.path(), true).unwrap();
-        let top = remote("reading", tmp.path());
-        c.connect(top.clone());
-        c.run_loads_now();
-        c.go_to(top.join("b")); // a read still pending
-        c.execute(Command::PrevTab);
-        c.connect(top.join("a"));
-        assert!(c.cancel_load(c.active()));
-        c.run_loads_now();
-        assert_eq!(
-            c.panel(c.active()).path(),
-            top,
-            "the cancelled read: where it was"
-        );
-        c.go_to(top.join("c"));
-        c.run_loads_now();
-        assert_eq!(c.panel(c.active()).path(), top.join("c"), "not a stale /a");
     }
 
     #[test]

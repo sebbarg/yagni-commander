@@ -1188,6 +1188,15 @@ typed smokehost
 keys Return
 check "connected to the login folder" title_is "sftp://smokehost$remote"
 shot 13b-remote
+keys ctrl+f
+typed smokehost
+keys Return
+check "a second Ctrl-F to the host connected" title_is "sftp://smokehost$remote"
+shot 13b0-second-tab    # two sftp: tabs
+keys ctrl+d l
+check "Ctrl-D took the remote tab to a local folder" title_is "$left"
+keys ctrl+w ctrl+shift+Tab
+check "the first remote tab was left alone" title_is "sftp://smokehost$remote"
 keys F7
 typed made-remotely
 keys Return
