@@ -11776,6 +11776,83 @@ mod user_commands {
         assert_eq!(recorded(tmp.path(), cx), want);
     }
 
+    /// The user command "&Host", which writes `args` and the folder it
+    /// starts in to `out` in `dir` (on a host it starts in the real home,
+    /// where a test must not write).
+    fn use_host_command(
+        dir: &std::path::Path,
+        args: &str,
+        cx: &mut VisualTestContext,
+    ) -> tempfile::TempDir {
+        let cfg = tempfile::tempdir().unwrap();
+        let script =
+            r#"out=$1; shift; printf "%s|" "$@" "$PWD" > "$out.part"; mv "$out.part" "$out""#;
+        let out = dir.join("out");
+        let text = format!(
+            "[[commands]]\nname = \"&Host\"\ncommand = \'\'\'sh -c '{script}' x {} {args}\'\'\'\n",
+            out.display()
+        );
+        use_config(cfg.path(), &text, cx);
+        cfg
+    }
+
+    #[gpui_kit::test]
+    fn on_a_host_a_command_gets_the_host_and_the_path_there(cx: &mut TestAppContext) {
+        let (tmp, commander, cx) = super::remote_folders::on_remote(cx);
+        let args = "ssh-remote+{active_host} {active_path} {active_dir} {inactive_dir}";
+        let _cfg = use_host_command(tmp.path(), args, cx);
+        cx.simulate_keystrokes("end ctrl-s");
+        assert!(is_open(cx));
+        cx.simulate_keystrokes("h");
+        let dir = tmp.path().display();
+        let home = commander.read_with(cx, |c, _| c.home().canonicalize().unwrap());
+        assert_eq!(
+            recorded(tmp.path(), cx),
+            format!(
+                "ssh-remote+test-host|{dir}/f|{dir}|{dir}/a|{}|",
+                home.display()
+            )
+        );
+    }
+
+    #[gpui_kit::test]
+    fn on_a_hosts_parent_row_a_command_gets_the_current_folder(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = super::remote_folders::on_remote(cx);
+        let _cfg = use_host_command(tmp.path(), "{active_host} {active_path}", cx);
+        cx.simulate_keystrokes("home ctrl-s h");
+        let got = recorded(tmp.path(), cx);
+        let want = format!("test-host|{}|", tmp.path().display());
+        assert!(got.starts_with(&want), "{got}");
+    }
+
+    #[gpui_kit::test]
+    fn on_a_host_a_command_for_local_files_is_refused(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = super::remote_folders::on_remote(cx);
+        let _cfg = use_host_command(tmp.path(), "{active_path}", cx);
+        cx.simulate_keystrokes("end ctrl-s h");
+        cx.run_until_parked();
+        assert_eq!(
+            box_text(cx),
+            "Cannot run command\nOn a remote folder a command must name the host: use {active_host}"
+        );
+        assert!(!tmp.path().join("out").exists());
+    }
+
+    #[gpui_kit::test]
+    fn the_other_panel_can_be_on_a_host(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = super::remote_folders::on_remote(cx);
+        let _cfg = use_host_command(
+            tmp.path(),
+            "{active_dir} {inactive_host}:{inactive_path}",
+            cx,
+        );
+        cx.simulate_keystrokes("end tab ctrl-s h");
+        let dir = tmp.path().display();
+        let got = recorded(tmp.path(), cx);
+        let want = format!("{dir}/a|test-host:{dir}/f|");
+        assert!(got.starts_with(&want), "{got}");
+    }
+
     /// A long command once squeezed its name, so it started further left than
     /// the others; a long name ran into its command.
     #[gpui_kit::test]
@@ -11807,7 +11884,7 @@ mod user_commands {
     }
 
     #[gpui_kit::test]
-    fn help_lists_the_parameters_over_the_dialog(cx: &mut TestAppContext) {
+    fn help_lists_parameters_and_examples_that_a_click_copies(cx: &mut TestAppContext) {
         let (_tmp, _commander, cx) = open(cx);
         let cfg = tempfile::tempdir().unwrap();
         use_config(cfg.path(), "icons = true\n", cx);
@@ -11820,6 +11897,9 @@ mod user_commands {
         click(cx, "help-parameter-{right_stem}", 1);
         let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
         assert_eq!(copied.as_deref(), Some("{right_stem}"));
+        click(cx, "help-example-sqlitebrowser {active_path}", 1);
+        let copied = cx.update(|_, cx| cx.read_from_clipboard().and_then(|c| c.text()));
+        assert_eq!(copied.as_deref(), Some("sqlitebrowser {active_path}"));
         cx.simulate_keystrokes("escape");
         cx.run_until_parked();
         assert!(bounds(cx, "command-help".into()).is_none());
@@ -11860,7 +11940,7 @@ mod user_commands {
     }
 
     #[gpui_kit::test]
-    fn current_values_say_when_the_other_panel_is_not_local(cx: &mut TestAppContext) {
+    fn current_values_say_when_the_other_panel_is_in_an_archive(cx: &mut TestAppContext) {
         let (_tmp, _commander, cx) = open(cx);
         let cfg = tempfile::tempdir().unwrap();
         use_config(cfg.path(), "icons = true\n", cx);
@@ -11870,7 +11950,7 @@ mod user_commands {
         panels.inactive = None;
         cx.update(|window, cx| crate::hotlist_dialog::show_command_values(&panels, window, cx));
         cx.run_until_parked();
-        assert!(box_text(cx).contains("{inactive_name}: (not a local folder)"));
+        assert!(box_text(cx).contains("{inactive_name}: (inside an archive)"));
     }
 
     #[gpui_kit::test]

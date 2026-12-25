@@ -94,7 +94,19 @@ name = "&SQLite"
 command = "sqlitebrowser {active_path}"
 ```
 
-Nothing is added to a command by itself, so use a parameter to pass the file. The parameters are `{active_path}`, `{active_name}`, `{active_stem}`, `{active_ext}` and `{active_dir}`, and the same with `inactive_` for the other panel, or `left_` and `right_` for that side whichever is active, as in `meld {left_path} {right_path}` (the Help button in Configure lists them). The command runs without a shell. On a Mac, use for example `open -a "DB Browser for SQLite" {active_path}`.
+Nothing is added to a command by itself, so use a parameter to pass the file. The parameters are `{active_path}`, `{active_name}`, `{active_stem}`, `{active_ext}` and `{active_dir}`, and the same with `inactive_` for the other panel, or `left_` and `right_` for that side whichever is active, as in `meld {left_path} {right_path}` (the Help button in Configure lists them). `{active_host}` is for remote folders, see below. The command runs without a shell. On a Mac, use for example `open -a "DB Browser for SQLite" {active_path}`.
+
+### On a remote folder
+
+On a remote folder (SFTP) the parameters are the paths on the host, and `{active_host}` (or `inactive_`, `left_`, `right_`) is the host as you would type it after `ssh`. A command runs there only if it uses the host, so one written for local files can't open a local file that happens to have the same path. It starts in your local home folder. To open the entry under the cursor in VS Code with its Remote - SSH extension:
+
+```toml
+[[commands]]
+name = "&VS Code on host"
+command = "code --remote ssh-remote+{active_host} {active_path}"
+```
+
+VS Code guesses from the path: with an extension it is a file, without one a folder. For a folder like `conf.d` end the command with `{active_path}/`, for a file like `Makefile` with `--goto {active_path}`.
 
 ### Programs that need a terminal
 
@@ -176,7 +188,7 @@ Ctrl-F (or Commands > SFTP connect...) lists the hosts in your `~/.ssh/config`; 
 - Remote tabs are not remembered: a restart never connects anywhere. Quitting closes the connections.
 - Not on remote folders yet: Find files (Alt-F7), Properties, Open with, Compare, packing and extracting.
 
-**Editing (F4) works on a local copy.** The file is copied to a private folder on your machine and opened in your editor; every save is copied back to the host, after a check that nobody changed the file there in the meantime (if somebody did, you are asked first). That is fine for a config file or a quick fix. It is not a remote development setup: only the one file is edited, the copy lives on your machine, and the editor knows nothing about the host. For serious work on a remote machine, use an editor built for it, such as VS Code with its Remote - SSH extension (or Zed's remote development), which runs on the host and edits there directly.
+**Editing (F4) works on a local copy.** The file is copied to a private folder on your machine and opened in your editor; every save is copied back to the host, after a check that nobody changed the file there in the meantime (if somebody did, you are asked first). That is fine for a config file or a quick fix. It is not a remote development setup: only the one file is edited, the copy lives on your machine, and the editor knows nothing about the host. For serious work on a remote machine, use an editor built for it, such as VS Code with its Remote - SSH extension (a user command can open it on the entry under the cursor, see [On a remote folder](#on-a-remote-folder); or Zed's remote development), which runs on the host and edits there directly.
 
 ## Shared clipboard
 

@@ -184,25 +184,22 @@ impl FileManager {
         }
     }
 
-    /// What a user command runs on now: the cursor entries and folders.
+    /// What a user command runs on now: the cursor entries and folders. On
+    /// a host it starts in home.
     pub(crate) fn command_panels(&self, cx: &gpui_kit::App) -> Panels {
         let commander = self.commander.read(cx);
         let panel = commander.panel(commander.active());
         let other = commander.panel(commander.active().other());
         let entry = panel.cursor_path();
         let cwd = match (panel.cursor_entry(), entry.parent()) {
+            _ if panel.is_remote() => commander.home().to_owned(),
             (Some(cursor), Some(parent)) if cursor.kind != EntryKind::Parent => parent.to_owned(),
             _ => entry.clone(),
         };
         Panels {
-            active: Place {
-                entry,
-                dir: panel.path().to_owned(),
-            },
-            inactive: (!other.in_archive() && !other.is_remote()).then(|| Place {
-                entry: other.cursor_path(),
-                dir: other.path().to_owned(),
-            }),
+            active: Place::new(entry, panel.path().to_owned()),
+            inactive: (!other.in_archive())
+                .then(|| Place::new(other.cursor_path(), other.path().to_owned())),
             active_side: commander.active(),
             cwd,
         }

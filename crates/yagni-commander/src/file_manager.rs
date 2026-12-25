@@ -501,14 +501,15 @@ impl FileManager {
         self.open_hotlist_popup(entries, false, window, cx);
     }
 
-    /// Ctrl-S: the user commands. Refused where there is no local file to
-    /// hand a program.
+    /// Ctrl-S: the user commands. Refused inside an archive, where there is
+    /// no file to hand a program; on a host a command that doesn't name the
+    /// host is refused when it is picked.
     fn user_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.active_loading(cx) || self.hotlist.is_some() {
             return;
         }
         self.end_search(cx);
-        if self.refuse_read_only(window, cx) {
+        if self.refuse_in_archive(window, cx) {
             return;
         }
         let entries = crate::hotlist_dialog::command_entries(cx);

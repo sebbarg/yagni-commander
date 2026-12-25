@@ -2,14 +2,20 @@
 //! the cursor with, for file types nothing is registered for. A command is
 //! split into words here and started directly, never through a shell, so a
 //! file name can't change what runs.
+//!
+//! On a remote folder the parameters are the paths on the host, and a
+//! command must name the host (`{active_host}`): one written for local files
+//! would otherwise open whatever has the same path on this machine.
 
 use std::ffi::{OsStr, OsString};
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::apps::App;
 use crate::commander::Side;
+use crate::remote;
 
 /// Which panel a parameter reads: the word before its `_`.
 const PANELS: [(&str, Which); 4] = [
@@ -29,7 +35,7 @@ enum Which {
 
 /// What a parameter asks for, after its panel's `active_`, `inactive_`,
 /// `left_` or `right_`.
-const PARTS: [(&str, Part, &str); 5] = [
+const PARTS: [(&str, Part, &str); 6] = [
     (
         "path",
         Part::Path,
@@ -39,6 +45,11 @@ const PARTS: [(&str, Part, &str); 5] = [
     ("stem", Part::Stem, "its name, without the extension"),
     ("ext", Part::Ext, "its extension, without the dot"),
     ("dir", Part::Dir, "full path of the panel's folder"),
+    (
+        "host",
+        Part::Host,
+        "a remote folder's host; the paths are then the host's",
+    ),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +59,7 @@ enum Part {
     Stem,
     Ext,
     Dir,
+    Host,
 }
 
 /// Every parameter with what it stands for: the active panel's first, then
@@ -78,15 +90,21 @@ pub fn parameter_rows() -> Vec<([String; 4], &'static str)> {
         .collect()
 }
 
-/// Every parameter with its value on `panels`, in [`parameters`]' order:
-/// `None` for a panel's while it is not a local folder.
-pub fn values(panels: &Panels) -> Vec<(String, Option<OsString>)> {
+/// Every parameter with its value on `panels`, in [`parameters`]' order, or
+/// a note saying why it has none.
+pub fn values(panels: &Panels) -> Vec<(String, Result<OsString, &'static str>)> {
     PANELS
         .iter()
         .flat_map(|(name, which)| {
             let place = panels.place(*which).ok();
             PARTS.iter().map(move |(part_name, part, _)| {
-                let value = place.map(|place| place.part(*part).to_owned());
+                let value = match place {
+                    None => Err("inside an archive"),
+                    Some(place) => place
+                        .part(*part)
+                        .map(OsStr::to_owned)
+                        .ok_or("not a remote folder"),
+                };
                 (format!("{{{name}_{part_name}}}"), value)
             })
         })
@@ -96,22 +114,39 @@ pub fn values(panels: &Panels) -> Vec<(String, Option<OsString>)> {
 /// A panel as a command sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Place {
+    /// The host of a remote folder; the paths are then the host's.
+    host: Option<String>,
     /// The entry under the cursor; on ".." the panel's folder.
-    pub entry: PathBuf,
+    entry: PathBuf,
     /// The panel's folder.
-    pub dir: PathBuf,
+    dir: PathBuf,
 }
 
 impl Place {
-    fn part(&self, part: Part) -> &OsStr {
+    /// `entry` and `dir` are panel paths, `sftp://host/...` on a host.
+    pub fn new(entry: PathBuf, dir: PathBuf) -> Self {
+        let on_host = |path: &Path| {
+            let location = remote::parse(path)?;
+            Some(PathBuf::from(OsStr::from_bytes(location.path)))
+        };
+        Self {
+            host: remote::parse(&dir).map(|location| location.host.to_owned()),
+            entry: on_host(&entry).unwrap_or(entry),
+            dir: on_host(&dir).unwrap_or(dir),
+        }
+    }
+
+    /// `None` only for the host of a local folder.
+    fn part(&self, part: Part) -> Option<&OsStr> {
         let empty = OsStr::new("");
-        match part {
+        Some(match part {
             Part::Path => self.entry.as_os_str(),
             Part::Name => self.entry.file_name().unwrap_or(empty),
             Part::Stem => self.entry.file_stem().unwrap_or(empty),
             Part::Ext => self.entry.extension().unwrap_or(empty),
             Part::Dir => self.dir.as_os_str(),
-        }
+            Part::Host => OsStr::new(self.host.as_deref()?),
+        })
     }
 }
 
@@ -119,7 +154,7 @@ impl Place {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Panels {
     pub active: Place,
-    /// `None` while the other panel is not a local folder.
+    /// `None` while the other panel is inside an archive.
     pub inactive: Option<Place>,
     /// The active panel's side, for `left_` and `right_`.
     pub active_side: Side,
@@ -132,7 +167,7 @@ impl Panels {
     fn place(&self, which: Which) -> Result<&Place, &'static str> {
         let side = match which {
             Which::Active => return Ok(&self.active),
-            Which::Inactive => return self.inactive.as_ref().ok_or(NOT_LOCAL),
+            Which::Inactive => return self.inactive.as_ref().ok_or(IN_ARCHIVE),
             Which::Left => Side::Left,
             Which::Right => Side::Right,
         };
@@ -140,8 +175,8 @@ impl Panels {
             Ok(&self.active)
         } else {
             self.inactive.as_ref().ok_or(match side {
-                Side::Left => LEFT_NOT_LOCAL,
-                Side::Right => RIGHT_NOT_LOCAL,
+                Side::Left => LEFT_IN_ARCHIVE,
+                Side::Right => RIGHT_IN_ARCHIVE,
             })
         }
     }
@@ -155,9 +190,14 @@ enum Piece<'a> {
 }
 
 const UNKNOWN: &str = "Unknown parameter: see Help for the list";
-const NOT_LOCAL: &str = "The other panel is not a local folder";
-const LEFT_NOT_LOCAL: &str = "The left panel is not a local folder";
-const RIGHT_NOT_LOCAL: &str = "The right panel is not a local folder";
+const IN_ARCHIVE: &str = "The other panel is inside an archive";
+const LEFT_IN_ARCHIVE: &str = "The left panel is inside an archive";
+const RIGHT_IN_ARCHIVE: &str = "The right panel is inside an archive";
+const NEEDS_HOST: &str = "On a remote folder a command must name the host: use {active_host}";
+const OTHER_NEEDS_HOST: &str =
+    "The other panel is on a remote folder: the command must name its host, with {inactive_host}";
+const NO_HOST: &str =
+    "A host parameter, such as {active_host}, needs that panel on a remote folder";
 
 /// The panel `text` starts with, `active_` or another, and the rest.
 fn panel_prefix(text: &str) -> Option<(Which, &str)> {
@@ -278,14 +318,36 @@ pub fn validate(text: &str) -> Result<(), &'static str> {
     checked(text).map(|_| ())
 }
 
-/// `pieces` joined, the parameters filled in from `panels`. A value need
-/// not be UTF-8.
-fn filled(pieces: &[Piece<'_>], panels: &Panels) -> Result<OsString, &'static str> {
+/// The hosts a command names, through the host parameters in `words`.
+fn hosts_named<'a>(words: &[Vec<Piece<'_>>], panels: &'a Panels) -> Vec<&'a str> {
+    words
+        .iter()
+        .flatten()
+        .filter_map(|piece| match piece {
+            Piece::Parameter {
+                which,
+                part: Part::Host,
+            } => panels.place(*which).ok()?.host.as_deref(),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `pieces` joined, the parameters filled in from `panels`. A path on a
+/// host is refused unless the command names that host (`hosts`). A value
+/// need not be UTF-8.
+fn filled(pieces: &[Piece<'_>], panels: &Panels, hosts: &[&str]) -> Result<OsString, &'static str> {
     let mut out = OsString::new();
     for piece in pieces {
         match piece {
             Piece::Text(text) => out.push(text),
-            Piece::Parameter { which, part } => out.push(panels.place(*which)?.part(*part)),
+            Piece::Parameter { which, part } => {
+                let place = panels.place(*which)?;
+                if place.host.as_deref().is_some_and(|h| !hosts.contains(&h)) {
+                    return Err(OTHER_NEEDS_HOST);
+                }
+                out.push(place.part(*part).ok_or(NO_HOST)?);
+            }
         }
     }
     Ok(out)
@@ -293,18 +355,29 @@ fn filled(pieces: &[Piece<'_>], panels: &Panels) -> Result<OsString, &'static st
 
 /// `command` as a program to start on `panels`, with exactly the arguments
 /// written: nothing is added. A program written `~/...` is under `home`,
-/// since no shell expands it.
+/// since no shell expands it. With the active panel on a host, a command
+/// that doesn't name that host is refused, whatever else it uses.
 pub fn prepare(command: &str, panels: &Panels, home: &Path) -> Result<App, &'static str> {
     let mut words = checked(command)?.into_iter();
     let name = words.next().unwrap_or_default();
+    let words: Vec<String> = words.collect();
+    let words = words
+        .iter()
+        .map(|word| pieces(word))
+        .collect::<Result<Vec<_>, _>>()?;
+    let hosts = hosts_named(&words, panels);
+    let active_host = panels.active.host.as_deref();
+    if active_host.is_some_and(|host| !hosts.contains(&host)) {
+        return Err(NEEDS_HOST);
+    }
     let program = match name.strip_prefix("~/") {
         Some(rest) => home.join(rest).into_os_string(),
         None => OsString::from(&name),
     };
-    let mut args = Vec::new();
-    for word in words {
-        args.push(filled(&pieces(&word)?, panels)?);
-    }
+    let args = words
+        .iter()
+        .map(|word| filled(word, panels, &hosts))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(App {
         name,
         default: false,
@@ -361,12 +434,8 @@ pub fn prepare_terminal(command: &str, dir: &Path, home: &Path) -> Result<App, &
             return Err(TERMINAL_ONLY);
         }
     }
-    let place = Place {
-        entry: dir.to_owned(),
-        dir: dir.to_owned(),
-    };
     let panels = Panels {
-        active: place,
+        active: Place::new(dir.to_owned(), dir.to_owned()),
         inactive: None,
         active_side: Side::Left,
         cwd: dir.to_owned(),
@@ -380,9 +449,15 @@ mod tests {
     use std::os::unix::ffi::OsStringExt;
 
     fn place(entry: &str, dir: &str) -> Place {
-        Place {
-            entry: entry.into(),
-            dir: dir.into(),
+        Place::new(entry.into(), dir.into())
+    }
+
+    /// The active (left) panel on `a b.txt` in `/srv` of the host `box`.
+    fn on_host() -> Panels {
+        Panels {
+            active: place("sftp://box/srv/a b.txt", "sftp://box/srv"),
+            cwd: "/h".into(),
+            ..panels("/unused")
         }
     }
 
@@ -455,7 +530,7 @@ mod tests {
     #[test]
     fn the_help_lists_every_parameter_and_they_all_work() {
         let list = parameters();
-        assert_eq!(list.len(), 20);
+        assert_eq!(list.len(), 24);
         for (name, _) in list {
             assert_eq!(validate(&format!("x {name}")), Ok(()), "{name}");
         }
@@ -502,42 +577,139 @@ mod tests {
             names
         );
         for (name, value) in values {
+            if name.ends_with("_host}") {
+                assert_eq!(value, Err("not a remote folder"), "{name}");
+                continue;
+            }
             let (_, args) = args_for(&format!("x {name}"), "/f/a.db");
-            assert_eq!(Some(args[0].clone()), value, "{name}");
+            assert_eq!(value, Ok(args[0].clone()), "{name}");
         }
     }
 
     #[test]
-    fn the_other_panels_values_are_none_while_it_is_not_local() {
-        let mut p = panels("/f/a");
-        p.inactive = None;
-        let values = values(&p);
-        assert_eq!(values[0], ("{active_path}".into(), Some("/f/a".into())));
-        assert!(values[5..10].iter().all(|(_, value)| value.is_none()));
-        assert!(
-            values[10..15].iter().all(|(_, value)| value.is_some()),
-            "left"
+    fn a_host_is_a_value_only_on_a_remote_folder() {
+        let values = values(&on_host());
+        let value = |name: &str| {
+            let found = values.iter().find(|(n, _)| n == name);
+            found.expect("listed").1.clone()
+        };
+        assert_eq!(value("{active_host}"), Ok("box".into()));
+        assert_eq!(value("{left_host}"), Ok("box".into()));
+        assert_eq!(value("{active_path}"), Ok("/srv/a b.txt".into()));
+        assert_eq!(value("{inactive_host}"), Err("not a remote folder"));
+        assert_eq!(value("{right_host}"), Err("not a remote folder"));
+    }
+
+    #[test]
+    fn on_a_host_the_parameters_are_the_host_and_the_paths_there() {
+        let app = prepare(
+            "code --remote ssh-remote+{active_host} {active_path} {active_dir} {active_name} {active_stem} {active_ext}",
+            &on_host(),
+            Path::new("/h"),
+        )
+        .unwrap();
+        assert_eq!(
+            app.args,
+            os(&[
+                "--remote",
+                "ssh-remote+box",
+                "/srv/a b.txt",
+                "/srv",
+                "a b.txt",
+                "a b",
+                "txt",
+            ])
         );
-        assert!(
-            values[15..].iter().all(|(_, value)| value.is_none()),
-            "right"
+        assert_eq!(app.dir, Path::new("/h"));
+    }
+
+    #[test]
+    fn the_root_of_a_host_is_a_slash() {
+        let mut p = on_host();
+        p.active = place("sftp://me@box/", "sftp://me@box/");
+        let app = prepare("x {active_host}:{active_dir}", &p, Path::new("/h")).unwrap();
+        assert_eq!(app.args, os(&["me@box:/"]));
+    }
+
+    #[test]
+    fn a_command_that_does_not_name_the_host_is_refused_there() {
+        for command in ["x {active_path}", "x {left_dir}", "x", "x {inactive_path}"] {
+            assert_eq!(
+                prepare(command, &on_host(), Path::new("/h")).unwrap_err(),
+                NEEDS_HOST,
+                "{command}"
+            );
+        }
+        let named = prepare("x {left_host} {active_path}", &on_host(), Path::new("/h"));
+        assert_eq!(named.unwrap().args, os(&["box", "/srv/a b.txt"]));
+    }
+
+    #[test]
+    fn the_other_panels_host_must_be_named_only_if_that_panel_is_used() {
+        let mut p = panels("/f/a");
+        p.inactive = Some(place("sftp://box/srv/b", "sftp://box/srv"));
+        let run = |command| prepare(command, &p, Path::new("/h")).map(|app| app.args);
+        assert_eq!(run("x {active_path}"), Ok(os(&["/f/a"])));
+        assert_eq!(run("x {inactive_path}"), Err(OTHER_NEEDS_HOST));
+        assert_eq!(run("x {right_path}"), Err(OTHER_NEEDS_HOST));
+        assert_eq!(
+            run("scp {active_path} {inactive_host}:{inactive_dir}"),
+            Ok(os(&["/f/a", "box:/srv"]))
         );
     }
 
     #[test]
-    fn a_side_that_is_not_local_is_named_when_used() {
+    fn two_panels_on_one_host_need_it_named_once() {
+        let mut p = on_host();
+        p.inactive = Some(place("sftp://box/tmp/b", "sftp://box/tmp"));
+        let command = "ssh {active_host} diff {active_dir} {inactive_path}";
+        let app = prepare(command, &p, Path::new("/h")).unwrap();
+        assert_eq!(app.args, os(&["box", "diff", "/srv", "/tmp/b"]));
+        p.inactive = Some(place("sftp://other/tmp/b", "sftp://other/tmp"));
+        assert_eq!(
+            prepare(command, &p, Path::new("/h")).unwrap_err(),
+            OTHER_NEEDS_HOST
+        );
+    }
+
+    #[test]
+    fn a_host_is_refused_on_a_local_folder() {
+        let p = panels("/f/a");
+        for command in ["x {active_host}", "x {inactive_host}", "x {right_host}"] {
+            assert_eq!(
+                prepare(command, &p, Path::new("/h")).unwrap_err(),
+                NO_HOST,
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_other_panels_values_are_missing_while_it_is_in_an_archive() {
+        let mut p = panels("/f/a");
+        p.inactive = None;
+        let values = values(&p);
+        assert_eq!(values[0], ("{active_path}".into(), Ok("/f/a".into())));
+        for (name, value) in &values {
+            let other = name.starts_with("{inactive_") || name.starts_with("{right_");
+            assert_eq!(*value == Err("inside an archive"), other, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_side_in_an_archive_is_named_when_used() {
         let mut p = panels("/f/a");
         p.inactive = None;
         let home = Path::new("/h");
         assert_eq!(prepare("x {left_dir}", &p, home).unwrap().args, os(&["/f"]));
         assert_eq!(
             prepare("x {right_dir}", &p, home).unwrap_err(),
-            RIGHT_NOT_LOCAL
+            RIGHT_IN_ARCHIVE
         );
         p.active_side = Side::Right;
         assert_eq!(
             prepare("x {left_name}", &p, home).unwrap_err(),
-            LEFT_NOT_LOCAL
+            LEFT_IN_ARCHIVE
         );
         assert_eq!(
             prepare("x {right_name}", &p, home).unwrap().args,
@@ -620,13 +792,13 @@ mod tests {
     }
 
     #[test]
-    fn the_other_panel_must_be_local_only_if_it_is_used() {
+    fn the_other_panel_must_not_be_in_an_archive_only_if_it_is_used() {
         let mut p = panels("/f/a");
         p.inactive = None;
         let home = Path::new("/h");
         assert_eq!(
             prepare("x {inactive_dir}", &p, home).unwrap_err(),
-            NOT_LOCAL
+            IN_ARCHIVE
         );
         assert_eq!(
             prepare("x {active_name}", &p, home).unwrap().args,
@@ -690,6 +862,7 @@ mod tests {
             "t {inactive_dir}",
             "t {left_dir}",
             "t {right_dir}",
+            "t {active_host}",
             "t {activ_dir}",
             "t {dir}",
         ] {

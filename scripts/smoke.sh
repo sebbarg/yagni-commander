@@ -50,7 +50,7 @@ printf '#!/bin/sh\necho "$1" >>"%s/edited"\n' "$work" >"$work/bin/fake-editor"
 chmod +x "$work/bin/fake-editor"
 printf '#!/bin/sh\necho "$1" >"%s/user-command"\n' "$work" >"$work/bin/smoke-command"
 chmod +x "$work/bin/smoke-command"
-printf '# smoke config\neditor = "fake-editor"\nlog = true\ncheck_updates = false\nshared_clipboard = "smokehost"\n\n[[commands]]\nname = "&Smoke"\ncommand = "smoke-command {active_path}"\n\n[[commands]]\nname = "A long one"\ncommand = "smoke-command --first-option=value --second-option=value --third-option=value --fourth-option=value {active_dir} {active_path}"\n' >"$work/config/yagni-commander/config.toml"
+printf '# smoke config\neditor = "fake-editor"\nlog = true\ncheck_updates = false\nshared_clipboard = "smokehost"\n\n[[commands]]\nname = "&Smoke"\ncommand = "smoke-command {active_path}"\n\n[[commands]]\nname = "A long one"\ncommand = "smoke-command --first-option=value --second-option=value --third-option=value --fourth-option=value {active_dir} {active_path}"\n\n[[commands]]\nname = "&Host"\ncommand = "smoke-command ssh-remote+{active_host}:{active_path}"\n' >"$work/config/yagni-commander/config.toml"
 # Two applications for text files (Shift-Enter), found through the
 # temporary XDG folders; the first is the default. Each records its file.
 mkdir -p "$work/data/applications"
@@ -609,6 +609,11 @@ keys ctrl+s Up Return
 shot 07i2-user-commands-configure
 keys Tab Return        # Help
 shot 07i3-user-commands-help
+xdotool mousemove 640 500
+sleep 0.3
+xdotool click --repeat 20 --delay 30 5
+sleep 0.5
+shot 07i3b-user-commands-help-examples
 keys alt+v             # Current values
 shot 07i4-user-commands-values
 keys Escape
@@ -1193,6 +1198,12 @@ check "F5 fetched a remote file" bash -c "find '$work' -name fetch.txt -not -pat
 typed edit-me
 keys Escape F4
 check "F4 opened the editor on a local copy" bash -c "tail -1 '$work/edited' | grep -q '/edit-me.txt\$'"
+keys ctrl+s h
+check "Ctrl-S gave a command the host and the path there" has "$work/user-command" "ssh-remote+smokehost:$remote/edit-me.txt"
+keys ctrl+s s
+shot 13b1-command-needs-host
+keys Escape
+check "a command for local files did not run on the host" has "$work/user-command" "ssh-remote+smokehost:$remote/edit-me.txt"
 copy=$(tail -1 "$work/edited")
 printf changed >"$copy"
 touch -d '+2 seconds' "$copy"

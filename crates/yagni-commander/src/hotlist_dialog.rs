@@ -669,7 +669,8 @@ fn ask_replace(
 const COMMAND_HELP: &str = "Parameters can go anywhere in a command, also inside a word. Active \
     is the panel you are in, inactive the other one; left and right are that side's panel, \
     whichever is active. On \"..\" the entry is the folder itself. Nothing is added to a command \
-    by itself, so without a parameter it gets no file. Click a parameter to copy it.";
+    by itself, so without a parameter it gets no file. On a remote folder a command must name \
+    the host. Click a parameter or an example to copy it.";
 
 /// The widths of the help table's columns: active, inactive, left, right.
 const PANEL_COLUMNS: [f32; 4] = [120.0, 135.0, 105.0, 112.0];
@@ -677,13 +678,17 @@ const PANEL_COLUMNS: [f32; 4] = [120.0, 135.0, 105.0, 112.0];
 const COMMAND_HELP_END: &str = "Commands run without a shell, so pipes and $VARIABLES don't \
     work. A path with spaces stays one argument, so no quotes are needed around a parameter.";
 
-const COMMAND_EXAMPLES: [(&str, &str); 4] = [
+const COMMAND_EXAMPLES: [(&str, &str); 5] = [
     ("sqlitebrowser {active_path}", "open the active file"),
     (
         "meld {left_path} {right_path}",
         "compare the two cursor entries",
     ),
     ("code {active_dir}", "open the active panel's folder"),
+    (
+        "code --remote ssh-remote+{active_host} {active_path}",
+        "open what is under the cursor on a remote folder",
+    ),
     (
         "ffmpeg -i {active_path} {active_stem}.mp4",
         "convert, next to the file",
@@ -720,27 +725,28 @@ fn help_row(
         )
 }
 
-/// A parameter in the help box: a click copies its name, and it stays in
-/// the accent color as the one last copied.
-fn parameter_cell(
-    name: &str,
+/// A parameter or an example (`kind`) in the help box: a click copies it,
+/// and it stays in the accent color as the one last copied.
+fn copy_cell(
+    kind: &str,
+    code: &str,
     width: f32,
     copied: &Rc<RefCell<Option<String>>>,
     accent: gpui_kit::Rgba,
 ) -> impl IntoElement + use<> {
-    let id = SharedString::from(name.to_owned());
-    let selector = format!("help-parameter-{name}");
-    let is_copied = copied.borrow().as_deref() == Some(name);
-    let (name, copied) = (name.to_owned(), copied.clone());
-    code_cell(&name, width)
+    let id = SharedString::from(code.to_owned());
+    let selector = format!("help-{kind}-{code}");
+    let is_copied = copied.borrow().as_deref() == Some(code);
+    let (code, copied) = (code.to_owned(), copied.clone());
+    code_cell(&code, width)
         .id(id)
         .debug_selector(move || selector.clone())
         .cursor_pointer()
         .hover(move |d| d.text_color(accent))
         .when(is_copied, move |d| d.text_color(accent))
         .on_click(move |_, window, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(name.clone()));
-            *copied.borrow_mut() = Some(name.clone());
+            cx.write_to_clipboard(ClipboardItem::new_string(code.clone()));
+            *copied.borrow_mut() = Some(code.clone());
             window.refresh();
         })
 }
@@ -779,12 +785,13 @@ fn show_command_help(
             let cells = names
                 .iter()
                 .zip(PANEL_COLUMNS)
-                .map(|(name, width)| parameter_cell(name, width, &last_copied, accent));
+                .map(|(name, width)| copy_cell("parameter", name, width, &last_copied, accent));
             help_row(cells, text, secondary)
         });
-        let examples = COMMAND_EXAMPLES
-            .iter()
-            .map(|(code, text)| help_row([code_cell(code, 440.0)], text, secondary));
+        let examples = COMMAND_EXAMPLES.iter().map(|(code, text)| {
+            let cell = copy_cell("example", code, 440.0, &last_copied, accent);
+            help_row([cell], text, secondary)
+        });
         let content = div()
             .flex()
             .flex_col()
@@ -822,15 +829,14 @@ fn show_command_help(
 }
 
 const VALUES_HELP: &str = "What each parameter is now, for the entry under the cursor.";
-const NOT_LOCAL: &str = "not a local folder";
 
 /// A parameter's value as the values box shows it, and whether it is a
 /// value (else a note about it).
-fn value_text(value: &Option<std::ffi::OsString>) -> (String, bool) {
+fn value_text(value: &Result<std::ffi::OsString, &str>) -> (String, bool) {
     match value {
-        None => (format!("({NOT_LOCAL})"), false),
-        Some(value) if value.is_empty() => ("(empty)".to_owned(), false),
-        Some(value) => (value.to_string_lossy().into_owned(), true),
+        Err(why) => (format!("({why})"), false),
+        Ok(value) if value.is_empty() => ("(empty)".to_owned(), false),
+        Ok(value) => (value.to_string_lossy().into_owned(), true),
     }
 }
 
@@ -852,8 +858,8 @@ pub(crate) fn show_command_values(
     let list = user_commands::values(panels);
     let copied = std::iter::once(VALUES_HELP.to_owned())
         .chain(list.iter().map(|(name, value)| match value {
-            Some(value) => format!("{name}: {}", value.to_string_lossy()),
-            None => format!("{name}: ({NOT_LOCAL})"),
+            Ok(value) => format!("{name}: {}", value.to_string_lossy()),
+            Err(why) => format!("{name}: ({why})"),
         }))
         .collect::<Vec<_>>()
         .join("\n");
@@ -939,9 +945,9 @@ mod tests {
 
     #[test]
     fn a_missing_or_empty_value_is_shown_as_a_note() {
-        assert_eq!(value_text(&None), ("(not a local folder)".into(), false));
-        assert_eq!(value_text(&Some("".into())), ("(empty)".into(), false));
-        assert_eq!(value_text(&Some("/f/a".into())), ("/f/a".into(), true));
+        assert_eq!(value_text(&Err("why")), ("(why)".into(), false));
+        assert_eq!(value_text(&Ok("".into())), ("(empty)".into(), false));
+        assert_eq!(value_text(&Ok("/f/a".into())), ("/f/a".into(), true));
     }
 
     #[test]
