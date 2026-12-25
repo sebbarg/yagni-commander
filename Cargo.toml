@@ -106,6 +106,9 @@ percent-encoding = "2.3"
 # Image mode in the F3 viewer: gpui's decoder, which we call ourselves for the
 # format list and the limits. Already in the tree: same version, no new crate.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# Image mode's animated PNGs: their frames, which we put together ourselves
+# (image gets some wrong). The version image uses, no new crate.
+png = "0.18"
 # Source mode's XML and DTD: the grammars, their highlight queries and the
 # tree-sitter they load into (gpui-kit's version: no second copy). The
 # grammar crate is new (two C parsers, built by cc).

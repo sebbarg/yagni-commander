@@ -943,6 +943,55 @@ rm "$left/drawing.svg"
 keys ctrl+r
 sleep 0.5
 
+echo "an animated GIF, WebP and PNG play, also without focus"
+# Both of its colors show in the middle of the window within a few seconds.
+plays() {
+    local seen=""
+    for _ in $(seq 40); do
+        seen+=" $(import -window "$viewer" -gravity center -crop 1x1+0+0 +repage txt:- | grep -oE 'red|blue')"
+        if [[ $seen == *red* && $seen == *blue* ]]; then
+            return 0
+        fi
+        sleep 0.1
+    done
+    return 1
+}
+for kind in gif webp png; do
+    moving=$left/moving.$kind
+    if [[ $kind == png ]]; then
+        python3 -c 'import struct,sys,zlib
+w,h=320,180
+def chunk(t,d): return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d))
+def frame(n): return chunk(b"fcTL",struct.pack(">IIIIIHHBB",n,w,h,0,0,40,100,0,0))
+def rows(c): return zlib.compress((b"\0"+c*w)*h)
+open(sys.argv[1],"wb").write(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"acTL",struct.pack(">II",2,0))+frame(0)+chunk(b"IDAT",rows(b"\xff\0\0"))+frame(1)+chunk(b"fdAT",struct.pack(">I",2)+rows(b"\0\0\xff"))+chunk(b"IEND",b""))' "$moving"
+    else
+        convert -delay 40 -size 320x180 xc:red xc:blue -loop 0 -define webp:lossless=true "$moving"
+    fi
+    keys ctrl+r
+    typed moving
+    keys Escape F3
+    viewer=$(xdotool search --name "^$moving\$" | head -1)
+    xdotool windowfocus "$viewer"
+    sleep 1.5
+    shot "10g7-viewer-moving-$kind"
+    check "the $kind plays" plays
+    if [[ $kind == gif ]]; then
+        xdotool windowfocus "$window"
+        sleep 0.5
+        check "the $kind plays without focus" plays
+        xdotool windowfocus "$viewer"
+        sleep 0.5
+    fi
+    keys Escape
+    check "$kind viewer closed" bash -c '! xdotool search --name "/moving.[a-z]*\$"'
+    xdotool windowfocus "$window"
+    sleep 0.5
+    rm "$moving"
+    keys ctrl+r
+    sleep 0.5
+done
+
 echo "a .rs file opens in source mode; T shows it plain, S colored again"
 printf '// A sample.\nfn main() {\n    let answer: u32 = 42;\n    println!("{answer} is \\"it\\"");\n}\n' >"$left/sample.rs"
 keys ctrl+r

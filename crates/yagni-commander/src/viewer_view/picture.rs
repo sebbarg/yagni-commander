@@ -11,6 +11,12 @@
 //! that size and moves it by its center, kept inside its edges. An SVG is
 //! drawn again for a zoom that needs more pixels, or far fewer (`redraw`).
 //!
+//! An animation plays on its own (core `play`): the thread that read the
+//! picture goes on decoding, a few frames ahead (`AHEAD`), and `animate`
+//! puts each on screen when its time comes. Not gpui's own animation of an
+//! `img`: that one holds every frame decoded in memory, draws the window at
+//! the display's rate and stops in a window without focus.
+//!
 //! `flip` shows another picture of the panel's (core `Album`) in the same
 //! window, as if it had been opened there: a new source, the modes below
 //! closed. Only one flip reads at a time, so a held key can't pile up
@@ -19,14 +25,16 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::{Receiver, TryRecvError, channel, sync_channel};
 use std::time::Duration;
 
 use gpui_kit::{
     App, Context, CursorStyle, ImageSource, MouseButton, MouseDownEvent, ObjectFit, Pixels, Point,
-    RenderImage, StyledImage, Window, div, img, prelude::*, px,
+    RenderImage, StyledImage, Task, Window, div, img, prelude::*, px,
 };
-use yagni_commander_core::viewer::{FileSource, Flip, PICTURE_SIDE, Picture, read_picture};
+use yagni_commander_core::viewer::{
+    FileSource, Flip, Frame, PICTURE_SIDE, Picture, play, read_picture,
+};
 
 use super::reload::watch_file;
 use super::{PADDING, ViewerView, padding, status_height, window_title};
@@ -50,7 +58,11 @@ fn next_poll(waited: Duration) -> Duration {
 /// Never decode smaller than this for a display we can't size properly.
 const MIN_SIDE: u32 = 1024;
 
+/// Frames of an animation decoded and waiting for their time.
+const AHEAD: usize = 2;
+
 struct Shown {
+    /// An animation's: the frame on screen.
     image: Arc<RenderImage>,
     /// The decoded size, in device pixels: smaller than the picture's own
     /// when it was cut to the display.
@@ -64,6 +76,8 @@ struct Shown {
 struct Loading {
     id: u64,
     rx: Receiver<Result<Picture, String>>,
+    /// An animation's frames, once the picture is in; closed for others.
+    frames: Receiver<Frame>,
     /// Flipped on since: its picture is dropped and the one now wanted read.
     passed: bool,
 }
@@ -104,6 +118,9 @@ pub(super) struct PictureMode {
     stale: bool,
     /// The picture can't be shown (only after a flip).
     failed: bool,
+    /// Plays `shown`'s animation. Dropped, it stops, and its decoder with
+    /// it.
+    _playing: Option<Task<()>>,
 }
 
 impl PictureMode {
@@ -246,6 +263,36 @@ fn redraw(wanted: u32, decoded: u32) -> bool {
     wanted > decoded || wanted * 2 < decoded
 }
 
+/// Shows an animation's frames as they come due, until the decoder ends (at
+/// once for a picture that isn't one). A frame shown late shortens the wait
+/// for the next, so the speed stays right; a decoder that can't keep up
+/// slows the animation down.
+fn animate(frames: Receiver<Frame>, window: &Window, cx: &mut Context<ViewerView>) -> Task<()> {
+    cx.spawn_in(window, async move |this, cx| {
+        let clock = cx.background_executor().clone();
+        // The first frame is on screen already, as the picture read.
+        let mut due = clock.now();
+        loop {
+            match frames.try_recv() {
+                Ok(frame) => {
+                    due += Duration::from(frame.delay());
+                    let shown = this.update_in(cx, |this, window, cx| {
+                        this.show_frame(frame, window, cx);
+                    });
+                    if shown.is_err() {
+                        return;
+                    }
+                    let now = clock.now();
+                    due = due.max(now);
+                    clock.timer(due - now).await;
+                }
+                Err(TryRecvError::Empty) => clock.timer(FAST_POLL).await,
+                Err(TryRecvError::Disconnected) => return,
+            }
+        }
+    })
+}
+
 impl ViewerView {
     /// `I`: image mode, over the mode shown now; the key of the mode shown
     /// does nothing.
@@ -351,9 +398,14 @@ impl ViewerView {
             side_limit(display_side(window, cx))
         };
         let vector_scale = drawn_for.unwrap_or(1.0) * window.scale_factor();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = channel();
+        let (next_frame, frames) = sync_channel(AHEAD);
         std::thread::spawn(move || {
-            let _ = tx.send(read_picture(&source, max_side, vector_scale));
+            let picture = read_picture(&source, max_side, vector_scale);
+            let shows = picture.is_ok();
+            if tx.send(picture).is_ok() && shows {
+                play(&source, max_side, |frame| next_frame.send(frame).is_ok());
+            }
         });
         self.next_picture += 1;
         let id = self.next_picture;
@@ -362,6 +414,7 @@ impl ViewerView {
             mode.loading = Some(Loading {
                 id,
                 rx,
+                frames,
                 passed: false,
             });
         }
@@ -398,7 +451,7 @@ impl ViewerView {
             Err(TryRecvError::Disconnected) => Err("The image could not be decoded.".to_owned()),
         };
         let passed = loading.passed;
-        mode.loading = None;
+        let frames = mode.loading.take().map(|loading| loading.frames);
         if passed {
             self.read_picture(window, cx);
             return false;
@@ -425,6 +478,7 @@ impl ViewerView {
                     mode.zoom = None;
                     mode.drag = None;
                 }
+                mode._playing = frames.map(|frames| animate(frames, window, cx));
                 cx.notify();
             }
             Err(message) => {
@@ -449,7 +503,17 @@ impl ViewerView {
         false
     }
 
-    /// The picture, centered, scaled down to fit and never up.
+    /// An animation's next frame, in place of the one on screen.
+    fn show_frame(&mut self, frame: Frame, window: &mut Window, cx: &mut Context<Self>) {
+        let shown = self.picture.as_mut().and_then(|mode| mode.shown.as_mut());
+        if let Some(shown) = shown {
+            let next = Arc::new(RenderImage::new([frame]));
+            let old = std::mem::replace(&mut shown.image, next);
+            cx.drop_image(old, Some(window));
+            cx.notify();
+        }
+    }
+
     /// Ctrl-= / Ctrl-- in image mode: the next step, keeping the point at
     /// the area's center.
     pub(super) fn zoom_picture(
@@ -622,6 +686,7 @@ impl ViewerView {
         }
     }
 
+    /// The picture: centered and scaled down to fit, never up, or zoomed.
     pub(super) fn render_picture(
         &self,
         window: &Window,

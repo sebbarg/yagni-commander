@@ -21,6 +21,7 @@ markdown.workspace = true
 notify.workspace = true
 pbkdf2.workspace = true
 percent-encoding.workspace = true
+png.workspace = true
 regex.workspace = true
 resvg.workspace = true
 serde.workspace = true

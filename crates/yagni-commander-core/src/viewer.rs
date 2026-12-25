@@ -2,6 +2,7 @@
 //! into display rows, and counting lines in the background. No gpui here.
 
 mod album;
+mod animation;
 mod copy;
 mod document;
 mod hex;
@@ -14,9 +15,12 @@ mod source;
 mod syntax;
 
 pub use album::{Album, Flip};
+pub use animation::play;
 pub use copy::{COPY_CAP, Copy, TooLarge};
 pub use document::Document;
 pub use hex::{HEX_ROW, offset_digits};
+/// A decoded picture's pixels, or an animation's with the time they show.
+pub use image::Frame;
 pub use images::{Blocks, IMAGE_CAP, Images, has_scheme, local_image};
 pub use layout::{
     BLOCK, Encoding, HexColumn, Highlight, MAX_ROW_CHARS, ROW_WINDOW, Row, Visible, Wrap,

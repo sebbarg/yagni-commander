@@ -9333,6 +9333,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "pbkdf2",
  "percent-encoding",
+ "png",
  "regex",
  "resvg",
  "serde",

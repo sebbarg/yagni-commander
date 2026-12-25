@@ -20,7 +20,7 @@ pub const PICTURE_PIXELS: u64 = 200_000_000;
 /// fit one.
 pub const PICTURE_SIDE: u32 = 4096;
 /// What the decoder may allocate: a 16-bit picture takes twice the 4 bytes.
-const MAX_ALLOC: u64 = 1 << 30;
+pub(super) const MAX_ALLOC: u64 = 1 << 30;
 
 /// Larger SVG files are refused: the whole file is parsed in memory.
 pub const SVG_CAP: u64 = 20 << 20;
@@ -50,7 +50,7 @@ pub struct Picture {
 }
 
 /// Decodes the picture in `source`, its longest side cut to `max_side`. An
-/// animation shows its first frame. An SVG is drawn at `vector_scale` pixels
+/// animation gives its first frame, `play` (`animation`) the rest. An SVG is drawn at `vector_scale` pixels
 /// per unit of its own size (the display's scale factor times the zoom), cut
 /// to `max_side` too. The error is a sentence for a box.
 pub fn read_picture<S: Source>(
@@ -68,9 +68,7 @@ pub fn read_picture<S: Source>(
         .with_guessed_format()
         .map_err(|e| format!("Cannot read the image: {e}"))?;
     let format = reader.format().and_then(format_name).ok_or(NOT_A_PICTURE)?;
-    let mut limits = Limits::default();
-    limits.max_alloc = Some(MAX_ALLOC);
-    reader.limits(limits);
+    reader.limits(limits());
     let mut decoder = reader.into_decoder().map_err(failed)?;
     let (w, h) = decoder.dimensions();
     if u64::from(w) * u64::from(h) > PICTURE_PIXELS {
@@ -83,20 +81,31 @@ pub fn read_picture<S: Source>(
     let mut image = DynamicImage::from_decoder(decoder).map_err(failed)?;
     image.apply_orientation(orientation);
     let (width, height) = (image.width(), image.height());
-    if width.max(height) > max_side {
+    Ok(Picture {
+        frame: Frame::new(drawable(image, max_side)),
+        width,
+        height,
+        format,
+        vector: false,
+    })
+}
+
+pub(super) fn limits() -> Limits {
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MAX_ALLOC);
+    limits
+}
+
+/// The pixels as gpui draws them (BGRA), the longest side cut to `max_side`.
+pub(super) fn drawable(mut image: DynamicImage, max_side: u32) -> RgbaImage {
+    if image.width().max(image.height()) > max_side {
         image = image.thumbnail(max_side, max_side);
     }
     let mut pixels = image.into_rgba8();
     for pixel in pixels.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
     }
-    Ok(Picture {
-        frame: Frame::new(pixels),
-        width,
-        height,
-        format,
-        vector: false,
-    })
+    pixels
 }
 
 /// Whether the file's start is an SVG document: markup (after a byte order
@@ -109,7 +118,7 @@ fn is_svg(head: &[u8]) -> bool {
 }
 
 /// Reads until `buf` is full or the file ends.
-fn read_full<S: Source>(source: &S, buf: &mut [u8], from: u64) -> io::Result<usize> {
+pub(super) fn read_full<S: Source>(source: &S, buf: &mut [u8], from: u64) -> io::Result<usize> {
     let mut n = 0;
     while n < buf.len() {
         match source.read_at(&mut buf[n..], from + n as u64)? {
@@ -275,9 +284,9 @@ fn format_name(format: ImageFormat) -> Option<&'static str> {
 }
 
 /// A `Source` as the stream the decoders read.
-struct Reader<'a, S> {
-    source: &'a S,
-    pos: u64,
+pub(super) struct Reader<'a, S> {
+    pub source: &'a S,
+    pub pos: u64,
 }
 
 impl<S: Source> Read for Reader<'_, S> {
@@ -301,12 +310,12 @@ impl<S: Source> Seek for Reader<'_, S> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use image::{Rgba, RgbaImage};
     use std::io::Cursor;
 
-    fn encoded(format: ImageFormat, width: u32, height: u32) -> Vec<u8> {
+    pub(in crate::viewer) fn encoded(format: ImageFormat, width: u32, height: u32) -> Vec<u8> {
         let image = RgbaImage::from_pixel(width, height, Rgba([10, 20, 30, 255]));
         let mut out = Cursor::new(Vec::new());
         // JPEG has no alpha.
@@ -387,7 +396,7 @@ mod tests {
         assert_eq!(picture.frame.buffer().dimensions(), (200, 100));
     }
 
-    fn png_chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    pub(in crate::viewer) fn png_chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
         let mut crc = flate2::Crc::new();
         crc.update(kind);
         crc.update(data);
@@ -461,7 +470,7 @@ mod tests {
         assert_eq!(message, "Cannot read the image: the disk is gone");
     }
 
-    const SQUARE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">
+    pub(in crate::viewer) const SQUARE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">
         <rect width="20" height="10" fill="#0a141e"/></svg>"##;
 
     fn svg(text: &str, max_side: u32, scale: f32) -> Result<Picture, String> {

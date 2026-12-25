@@ -2900,6 +2900,109 @@ mod image_mode {
         assert_eq!(shown(&viewer, &mut vcx)[0], "now text");
     }
 
+    /// A 3x2 GIF of one-color frames: the color's red and the delay in ms.
+    fn gif(frames: &[(u8, u32)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        ::image::codecs::gif::GifEncoder::new(&mut out)
+            .encode_frames(frames.iter().map(|&(red, ms)| {
+                let pixels = ::image::RgbaImage::from_pixel(3, 2, ::image::Rgba([red, 0, 0, 255]));
+                let delay = ::image::Delay::from_numer_denom_ms(ms, 1);
+                ::image::Frame::from_parts(pixels, 0, 0, delay)
+            }))
+            .unwrap();
+        out
+    }
+
+    /// The red of the picture on screen.
+    fn red(viewer: &Entity<ViewerView>, vcx: &VisualTestContext) -> u8 {
+        viewer.read_with(vcx, |v, _| {
+            let image = v.picture().unwrap().image().unwrap();
+            image.as_bytes(0).unwrap()[2]
+        })
+    }
+
+    /// Steps the clock by 10 ms until the picture's red changes: the new red
+    /// and the ms it took.
+    fn next_red(viewer: &Entity<ViewerView>, vcx: &mut VisualTestContext) -> (u8, u64) {
+        let old = red(viewer, vcx);
+        for step in 1..=1000 {
+            // The decoder is a real thread: let it get ahead.
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            vcx.executor()
+                .advance_clock(std::time::Duration::from_millis(10));
+            vcx.run_until_parked();
+            let new = red(viewer, vcx);
+            if new != old {
+                return (new, step * 10);
+            }
+        }
+        panic!("the animation stands still at {old}");
+    }
+
+    #[gpui_kit::test]
+    fn a_gif_plays_at_its_own_speed_over_and_over(cx: &mut TestAppContext) {
+        let bytes = gif(&[(10, 500), (20, 300), (30, 700)]);
+        let (_tmp, viewer, mut vcx) = open_named("a.gif", &bytes, None, cx);
+        assert!(status(&viewer, &mut vcx).ends_with("image · 3x2 · GIF"));
+        assert_eq!(red(&viewer, &vcx), 10);
+        assert_eq!(next_red(&viewer, &mut vcx).0, 20);
+        // Steps of 10 ms: a frame is seen at most one late.
+        for (red, ms) in [(30, 300), (10, 700), (20, 500), (30, 300)] {
+            let (next, took) = next_red(&viewer, &mut vcx);
+            assert_eq!(next, red);
+            assert!(took.abs_diff(ms) <= 10, "{red} after {took} ms, not {ms}");
+        }
+        assert!(status(&viewer, &mut vcx).ends_with("image · 3x2 · GIF"));
+    }
+
+    #[gpui_kit::test]
+    fn a_playing_gif_keeps_its_zoom_and_frees_its_frames(cx: &mut TestAppContext) {
+        let bytes = gif(&[(10, 100), (20, 100)]);
+        let (_tmp, viewer, mut vcx) = open_named("a.gif", &bytes, None, cx);
+        settle(&viewer, &mut vcx);
+        vcx.simulate_keystrokes("ctrl-=");
+        next_red(&viewer, &mut vcx);
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        let image = viewer.read_with(&vcx, |v, _| v.picture().unwrap().image().unwrap().clone());
+        assert!(vcx.update(|window, _| window.has_image_atlas_entry(&image)));
+        next_red(&viewer, &mut vcx);
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(!vcx.update(|window, _| window.has_image_atlas_entry(&image)));
+        assert!(status(&viewer, &mut vcx).ends_with("GIF · 150%"));
+    }
+
+    #[gpui_kit::test]
+    fn an_animation_stops_with_its_picture(cx: &mut TestAppContext) {
+        let animated = gif(&[(10, 100), (20, 100)]);
+        let still = gif(&[(99, 100)]);
+        let files: [(&str, &[u8]); 2] = [("a.gif", &animated), ("b.gif", &still)];
+        let (_tmp, viewer, mut vcx) = open_album(&files, 0, cx);
+        settle(&viewer, &mut vcx);
+        next_red(&viewer, &mut vcx);
+        vcx.simulate_keystrokes("pagedown");
+        settle(&viewer, &mut vcx);
+        let stays = |vcx: &mut VisualTestContext| {
+            for _ in 0..20 {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+                vcx.executor().advance_clock(OPENER_POLL);
+                vcx.run_until_parked();
+                assert_eq!(red(&viewer, vcx), 99);
+            }
+        };
+        stays(&mut vcx);
+        // Back on it, it plays again; T leaves it, and I comes back to it.
+        vcx.simulate_keystrokes("pageup");
+        settle(&viewer, &mut vcx);
+        next_red(&viewer, &mut vcx);
+        vcx.simulate_keystrokes("t");
+        vcx.executor().advance_clock(OPENER_POLL * 5);
+        vcx.run_until_parked();
+        assert!(!in_image_mode(&viewer, &mut vcx));
+        vcx.simulate_keystrokes("i");
+        settle(&viewer, &mut vcx);
+        next_red(&viewer, &mut vcx);
+    }
+
     /// The picture's bounds and its area's, drawn at a window of `w` x `h`.
     fn drawn(
         vcx: &mut VisualTestContext,
