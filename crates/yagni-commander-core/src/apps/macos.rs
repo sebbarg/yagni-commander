@@ -1,9 +1,11 @@
 //! macOS: Launch Services' applications for a file, through `NSWorkspace`
-//! (macOS 12 and later). Started with `open -a`.
+//! (before macOS 12 only the default one). Started with `open -a`.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
+use objc2::available;
+use objc2::rc::Retained;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::{NSFileManager, NSString, NSURL};
 
@@ -15,16 +17,21 @@ pub(super) fn apps(file: &Path) -> io::Result<Vec<App>> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path is not UTF-8"))?;
     let workspace = NSWorkspace::sharedWorkspace();
     let url = NSURL::fileURLWithPath(&NSString::from_str(text));
-    let default = workspace
-        .URLForApplicationToOpenURL(&url)
+    let default_url = workspace.URLForApplicationToOpenURL(&url);
+    // The full list needs macOS 12: the call would end the app on macOS 11.
+    let bundles: Vec<Retained<NSURL>> = if available!(macos = 12.0) {
+        workspace.URLsForApplicationsToOpenURL(&url).to_vec()
+    } else {
+        default_url.iter().cloned().collect()
+    };
+    let default = default_url
         .and_then(|app| app.path())
         .map(|path| path.to_string());
     let manager = NSFileManager::defaultManager();
     let dir = file
         .parent()
         .map_or_else(|| PathBuf::from("/"), Path::to_path_buf);
-    let apps = workspace
-        .URLsForApplicationsToOpenURL(&url)
+    let apps = bundles
         .iter()
         .filter_map(|app| app.path().map(|path| path.to_string()))
         .map(|bundle| {

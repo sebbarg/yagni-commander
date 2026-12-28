@@ -99,6 +99,8 @@ main() {
         rm -rf "${apps:?}/$APP.app"
         mv "$work/$APP.app" "$apps/"
         echo "installed $apps/$APP.app ($VERSION)"
+        # Finder on older macOS (seen on Big Sur) lists only /Applications.
+        echo "If Finder's Applications doesn't show it: open ~/Applications"
         ;;
     Linux)
         [ "$(uname -m)" = x86_64 ] || fail "no release for $(uname -m); build it from source (see the README)"

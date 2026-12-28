@@ -170,7 +170,7 @@ Open the file under the cursor with an application picked from the ones register
   - The default: the first installed entry of Default Applications for the type (then each parent), in the same file order.
   - Left out: `Hidden`, `NoDisplay` (unless it is the default), not `Type=Application`, `OnlyShowIn`/`NotShowIn` not matching `$XDG_CURRENT_DESKTOP`, a `TryExec` not found on `PATH`, no `Exec` (a D-Bus-only application), and `Terminal=true` unless `xdg-terminal-exec` is on `PATH` (it then starts through it).
   - The name is `Name` in the user's language (`LC_ALL`, `LC_MESSAGES`, `LANG`). `Exec` field codes: `%f`, `%F`, `%u` and `%U` are the file's path, `%i` the icon (`--icon <name>`), `%c` the name, `%k` the desktop file, `%%` a percent sign; the deprecated ones are dropped. Without a file code the path goes last.
-- macOS: Launch Services' list for the file (`NSWorkspace`), its default marked, the names as Finder shows them; started with `open -a`.
+- macOS: Launch Services' list for the file (`NSWorkspace`), its default marked, the names as Finder shows them; started with `open -a`. Before macOS 12, which can't give the list, only the default one.
 
 ### Remote folders
 
