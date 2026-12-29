@@ -183,14 +183,18 @@ fn display_side(window: &Window, cx: &App) -> Option<f32> {
     Some(f32::from(size.width).max(f32::from(size.height)) * window.scale_factor())
 }
 
-/// The picture's area: the viewer less its padding and the status line (the
+/// The picture's area: the viewer less its title bar, padding and status line (the
 /// layout is fixed, as for the text's area), in points.
 fn area(window: &Window, cx: &App) -> (f32, f32) {
     let v = window.viewport_size();
     let padding = padding(window, cx);
     (
         (f32::from(v.width) - 2.0 * padding).max(1.0),
-        (f32::from(v.height) - 2.0 * padding - status_height(window, cx)).max(1.0),
+        (f32::from(v.height)
+            - crate::title_bar::height(window, cx)
+            - 2.0 * padding
+            - status_height(window, cx))
+        .max(1.0),
     )
 }
 
@@ -348,7 +352,7 @@ impl ViewerView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        window.set_window_title(&window_title(&path));
+        self.set_title(window_title(&path), window);
         self._watcher = watch_file(&path, cx);
         self.path = path;
         self.take_source(source, cx);

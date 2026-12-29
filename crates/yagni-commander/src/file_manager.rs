@@ -55,7 +55,7 @@ use crate::hotlist_popup::{self, HotlistEvent, HotlistPopup};
 use crate::menu_bar::{self, MenuBar};
 use crate::menus::{self, MenuState};
 use crate::mounts_popup::{MountsEvent, MountsPopup};
-use crate::panel_view::{PanelEvent, PanelView};
+use crate::panel_view::{ABOVE_TABS, PanelEvent, PanelView};
 use crate::theme::Theme;
 use crate::zoom::{Zoom, rems_from_px, scaled};
 
@@ -1170,7 +1170,9 @@ pub(crate) fn panel_width(side: Side, viewport: f32, split: f32, ui: f32) -> f32
 }
 
 impl Render for FileManager {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let title = window_title(self.commander.read(cx));
+        let title_bar = crate::title_bar::strip(title, window, cx);
         let colors = &Theme::get(cx).colors;
 
         let divider = div()
@@ -1484,13 +1486,23 @@ impl Render for FileManager {
             .bg(colors.window_bg)
             .text_color(colors.text)
             .text_size(rems_from_px(14.0))
+            .children(title_bar)
             .when_some(self.menu_bar.clone(), |d, bar| d.child(bar))
             .child(
                 div()
                     .flex()
                     .flex_1()
                     .min_h_0()
-                    .pt(rems_from_px(PADDING))
+                    // Our title bar has the window's color, so it is the gap
+                    // above the tabs: they start right at its end, or the
+                    // traffic lights would sit too high in it.
+                    .map(|d| {
+                        if crate::title_bar::height(window, cx) == 0.0 {
+                            d.pt(rems_from_px(PADDING))
+                        } else {
+                            d.mt(-rems_from_px(ABOVE_TABS))
+                        }
+                    })
                     .px(rems_from_px(PADDING))
                     .child(
                         div()

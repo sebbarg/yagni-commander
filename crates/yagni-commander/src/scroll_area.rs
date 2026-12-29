@@ -116,11 +116,12 @@ pub(crate) fn thin_thumb(cx: &App) -> Div {
 /// edges (`snap_to_window_with_margin`).
 pub(crate) const POPUP_MARGIN: f32 = 8.0;
 
-/// The tallest an overlay popup may be: the window, less the margin at
-/// each edge. `anchored` moves a taller one up as far as it must, and its
+/// The tallest an overlay popup may be: the window below our title bar, less
+/// the margin at each edge. `anchored` moves a taller one up as far as it must, and its
 /// list scrolls instead of leaving the window.
-pub(crate) fn popup_max_height(window: &Window) -> Pixels {
-    (window.viewport_size().height - px(2.0 * POPUP_MARGIN)).max(px(0.0))
+pub(crate) fn popup_max_height(window: &Window, cx: &App) -> Pixels {
+    let others = crate::title_bar::height(window, cx) + 2.0 * POPUP_MARGIN;
+    (window.viewport_size().height - px(others)).max(px(0.0))
 }
 
 /// The height a list in a dialog may take: the window's, less `others` (px

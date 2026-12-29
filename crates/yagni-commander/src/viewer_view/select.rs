@@ -142,11 +142,12 @@ impl ViewerView {
     pub(super) fn text_area(window: &Window, cx: &App) -> Bounds<Pixels> {
         let v = window.viewport_size();
         let padding = padding(window, cx);
+        let title_bar = crate::title_bar::height(window, cx);
         Bounds::new(
-            point(px(padding), px(padding)),
+            point(px(padding), px(title_bar + padding)),
             size(
                 v.width - px(2.0 * padding + scrollbar_width(cx)),
-                v.height - px(2.0 * padding + status_height(window, cx)),
+                v.height - px(title_bar + 2.0 * padding + status_height(window, cx)),
             ),
         )
     }

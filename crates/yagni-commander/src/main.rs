@@ -25,6 +25,7 @@ mod scroll_area;
 mod settings_dialog;
 mod shared_clip_dialog;
 mod theme;
+mod title_bar;
 mod viewer_view;
 mod windows;
 mod zoom;
@@ -166,7 +167,7 @@ fn main() {
             let options = WindowOptions {
                 window_bounds: Some(bounds),
                 app_id: Some(windows::APP_ID.into()),
-                ..Default::default()
+                ..title_bar::window_options()
             };
             // Wraps the view in gpui-kit's Root, which hosts dialogs and notifications.
             let opening = gpui_kit::open_window(options, cx, |window, cx| {

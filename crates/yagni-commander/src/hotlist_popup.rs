@@ -205,7 +205,7 @@ impl Render for HotlistPopup {
             .debug_selector(|| "hotlist-popup".into())
             .occlude()
             .min_w(rems_from_px(260.0))
-            .max_h(popup_max_height(window))
+            .max_h(popup_max_height(window, cx))
             .pb(rems_from_px(4.0))
             .flex()
             .flex_col()

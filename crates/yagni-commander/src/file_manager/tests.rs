@@ -13410,3 +13410,143 @@ mod drag_and_drop {
         assert!(!has_drag(cx));
     }
 }
+
+mod own_title_bar {
+    use super::*;
+    use crate::title_bar::{Act, Acts, Drawn};
+
+    /// Ours, between the title bar and the tabs: on Linux only, where the
+    /// app itself never draws both.
+    const HEIGHT_OF_MENU_BAR: f32 = if cfg!(target_os = "macos") { 0.0 } else { 24.0 };
+
+    fn open_with_bar(
+        drawn: bool,
+        cx: &mut TestAppContext,
+    ) -> (tempfile::TempDir, Entity<Commander>, &mut VisualTestContext) {
+        cx.update(|cx| cx.set_global(Drawn(drawn)));
+        open(cx)
+    }
+
+    #[gpui_kit::test]
+    fn the_panels_lie_below_it(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open_with_bar(false, cx);
+        assert!(bounds(cx, "title-bar".into()).is_none());
+        let before = bounds(cx, "tab-left-0".into()).unwrap().top();
+
+        cx.update(|window, cx| {
+            cx.set_global(Drawn(true));
+            window.refresh();
+        });
+        cx.run_until_parked();
+        let bar = bounds(cx, "title-bar".into()).unwrap();
+        let window = cx.update(|window, _| window.viewport_size());
+        assert_eq!((bar.top(), bar.size.height), (px(0.0), px(34.0)));
+        assert_eq!(bar.size.width, window.width);
+        // The tabs start right at its end (else 6 px and 4 px below the
+        // top), so the traffic lights have the same room above and below.
+        assert_eq!(before, px(HEIGHT_OF_MENU_BAR + 6.0 + 4.0));
+        let after = bounds(cx, "tab-left-0".into()).unwrap().top();
+        assert_eq!(after, px(HEIGHT_OF_MENU_BAR) + bar.bottom());
+
+        // The traffic lights don't zoom, so neither does the bar.
+        cx.simulate_keystrokes("ctrl-= ctrl-= ctrl-= ctrl-=");
+        let bar = bounds(cx, "title-bar".into()).unwrap();
+        assert_eq!(bar.size.height, px(34.0));
+        let zoomed = bounds(cx, "tab-left-0".into()).unwrap().top();
+        assert_eq!(zoomed, px(HEIGHT_OF_MENU_BAR * 1.25) + bar.bottom());
+    }
+
+    #[gpui_kit::test]
+    fn a_long_title_stays_clear_of_the_traffic_lights(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open_with_bar(true, cx);
+        cx.simulate_resize(gpui_kit::size(px(220.0), px(400.0)));
+        let bar = bounds(cx, "title-bar".into()).unwrap();
+        let text = bounds(cx, "title-bar-text".into()).unwrap();
+        assert!(text.left() >= bar.left() + px(80.0), "{text:?}");
+        assert!(text.right() <= bar.right() - px(80.0), "{text:?}");
+    }
+
+    #[gpui_kit::test]
+    fn a_long_popup_stays_below_it(cx: &mut TestAppContext) {
+        let (tmp, _commander, cx) = open_with_bar(true, cx);
+        let places: Vec<_> = (0..60)
+            .map(|i| yagni_commander_core::mounts::Place {
+                label: format!("m{i}"),
+                path: tmp.path().join(format!("m{i}")),
+            })
+            .collect();
+        file_manager(cx).update(cx, |this, _| this.places = Some(places));
+        cx.simulate_resize(gpui_kit::size(px(1000.0), px(400.0)));
+        cx.simulate_keystrokes("alt-f1");
+        assert!(inside_window(cx, "mounts-popup"));
+        let popup = bounds(cx, "mounts-popup".into()).unwrap();
+        assert!(popup.top() >= px(34.0), "{popup:?}");
+    }
+
+    fn press(cx: &mut VisualTestContext, at: gpui_kit::Point<gpui_kit::Pixels>, clicks: usize) {
+        cx.simulate_event(gpui_kit::MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: clicks,
+            first_mouse: false,
+        });
+    }
+
+    fn acts(cx: &mut VisualTestContext) -> Vec<Act> {
+        cx.update(|_, cx| std::mem::take(&mut cx.default_global::<Acts>().0))
+    }
+
+    /// Double click, drag, and a plain click with moves around it.
+    fn check_mouse(cx: &mut VisualTestContext) {
+        let (left, none) = (MouseButton::Left, Modifiers::none());
+        let at = center(cx, "title-bar");
+        let to = at + gpui_kit::point(px(5.0), px(60.0));
+        press(cx, at, 1);
+        cx.simulate_mouse_up(at, left, none);
+        cx.simulate_mouse_move(to, None, none);
+        assert_eq!(acts(cx), [], "a click");
+        press(cx, at, 2);
+        cx.simulate_mouse_move(to, left, none);
+        cx.simulate_mouse_up(to, left, none);
+        assert_eq!(acts(cx), [Act::DoubleClick]);
+        press(cx, at, 1);
+        cx.simulate_mouse_move(to, left, none);
+        cx.simulate_mouse_move(at, left, none);
+        cx.simulate_mouse_up(at, left, none);
+        assert_eq!(acts(cx), [Act::Move], "one drag");
+        // Down below the strip: not the window's, also when dragged onto it.
+        press(cx, to, 2);
+        cx.simulate_mouse_move(at, left, none);
+        cx.simulate_mouse_up(at, left, none);
+        assert_eq!(acts(cx), []);
+    }
+
+    #[gpui_kit::test]
+    fn a_drag_moves_the_window_and_a_double_click_zooms_it(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open_with_bar(true, cx);
+        check_mouse(cx);
+    }
+
+    #[gpui_kit::test]
+    fn it_works_under_an_open_dialog_which_stays(cx: &mut TestAppContext) {
+        let (_tmp, _commander, cx) = open_with_bar(true, cx);
+        cx.simulate_keystrokes("f7");
+        cx.run_until_parked();
+        assert!(dialog_open(cx));
+        let (at, none) = (center(cx, "title-bar"), Modifiers::none());
+        press(cx, at, 2);
+        cx.simulate_mouse_up(at, MouseButton::Left, none);
+        assert_eq!(acts(cx), [Act::DoubleClick]);
+        press(cx, at, 1);
+        cx.simulate_mouse_move(
+            at + gpui_kit::point(px(9.0), px(0.0)),
+            MouseButton::Left,
+            none,
+        );
+        assert_eq!(acts(cx), [Act::Move]);
+        cx.simulate_mouse_up(at, MouseButton::Left, none);
+        cx.run_until_parked();
+        assert!(dialog_open(cx));
+    }
+}

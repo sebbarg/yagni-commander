@@ -12,6 +12,11 @@ How yagni-commander behaves, and why: keys, dialogs, file operations and the dec
 
 ## UI
 
+### Title bar
+
+- macOS: our own, in the theme's window color, in the main window and the viewers (owner, 2026-12-29; for the look, so it holds the title only). The title is centered, cut at its start when too long, and quieter in an inactive window. The system still draws the traffic lights, placed where VS Code has them (owner, 2026-12-29). Dragging it moves the window and a double click does what System Settings says for title bars (zoom by default), also while a dialog is open. It does not zoom with the UI, since the traffic lights don't, and it is gone in fullscreen.
+- Linux: the desktop's own, or none (tiling window managers).
+
 ### Menu
 
 - Main menu, following the platform's conventions: the native menu bar on macOS; on Linux an in-window menu bar, always visible, in a row above the panels. Decided 2026-10-01.
@@ -87,7 +92,7 @@ Decided with the owner 2026-10-04, on the `zoom` branch, modeled on Zed.
 - Range 10 to 32 px (62% to 200%). A key at a limit does nothing.
 - Both levels are kept in the state file (`ui_zoom`, `viewer_zoom`, in px) and apply from the first frame after a restart. A missing or out-of-range value means 16 (clamped).
 - Show menu: Zoom in, Zoom out, Actual size, with their keys. They act on the UI level.
-- Everything we draw scales: panels, status line, menu bar, hotlist popup, dialog bodies and their widths. 1 px borders stay 1 px.
+- Everything we draw scales: panels, status line, menu bar, hotlist popup, dialog bodies and their widths. 1 px borders stay 1 px, and the title bar on macOS keeps its size.
 - Scrollbars look the same everywhere (owner, 2026-12-14): lists, menus, dialogs and the viewer. Thin, shown while the content doesn't fit, never over text, at the UI zoom (in the viewer too).
 - Known limits: the native macOS menu bar does not scale. While a viewer window has focus, every macOS menu item but Quit is disabled (the menu's actions belong to the main window); the viewer zooms by its keys (owner, 2026-10-04: fine as is). The default window size stays in px. Dialogs are not clamped to the window: at large zoom in a small window some overflow (at 24 px in a 1200x800 window Settings clips at the bottom; at 32 px the hotlist Configure dialog is wider than the window). At larger zoom optional columns make way for Name sooner (see File list).
 

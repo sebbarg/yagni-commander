@@ -3899,3 +3899,125 @@ mod source_mode {
         }
     }
 }
+
+mod own_title_bar {
+    use super::*;
+    use crate::title_bar::Drawn;
+
+    fn view_below_a_bar(
+        cx: &mut TestAppContext,
+    ) -> (tempfile::TempDir, Entity<ViewerView>, VisualTestContext) {
+        cx.update(|cx| cx.set_global(Drawn(true)));
+        view(&numbered(1000), cx)
+    }
+
+    #[gpui_kit::test]
+    fn the_viewer_lies_below_it(cx: &mut TestAppContext) {
+        let (_tmp, _viewer, mut cx) = view_below_a_bar(cx);
+        let window = cx.update(|window, _| window.viewport_size());
+        let bar = bounds_of(&mut cx, "title-bar");
+        assert_eq!((bar.top(), bar.size.height), (px(0.0), px(34.0)));
+        assert_eq!(bar.size.width, window.width);
+        assert_eq!(
+            bounds_of(&mut cx, "viewer-row-0").top(),
+            px(34.0 + PADDING),
+            "the first row"
+        );
+        assert_eq!(bounds_of(&mut cx, "viewer-status").bottom(), window.height);
+        let track = bounds_of(&mut cx, "viewer-scrollbar");
+        assert_eq!(track.top(), px(34.0 + PADDING));
+    }
+
+    #[gpui_kit::test]
+    fn the_last_row_shows_whole_and_takes_the_click(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut cx) = view_below_a_bar(cx);
+        let last = viewer.read_with(&cx, |v, _| v.screen_rows()) - 1;
+        let row = bounds_of(&mut cx, format!("viewer-row-{last}").leak());
+        let status = bounds_of(&mut cx, "viewer-status");
+        assert!(row.bottom() <= status.top(), "{row:?} above {status:?}");
+        let click = gpui_kit::MouseDownEvent {
+            button: gpui_kit::MouseButton::Left,
+            position: point(row.left() + px(2.0), row.center().y),
+            modifiers: Default::default(),
+            click_count: 2,
+            first_mouse: false,
+        };
+        cx.simulate_event(click);
+        cx.run_until_parked();
+        let (start, hit) = viewer.read_with(&cx, |v, _| (v.drawn[last].start, v.selection_range()));
+        assert_eq!(hit.map(|word| word.start), Some(start));
+    }
+
+    #[gpui_kit::test]
+    fn the_thumb_drags_from_its_place_to_the_end(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut cx) = view_below_a_bar(cx);
+        let track = bounds_of(&mut cx, "viewer-scrollbar");
+        let (left, none) = (gpui_kit::MouseButton::Left, gpui_kit::Modifiers::none());
+        cx.simulate_mouse_down(point(track.center().x, track.top()), left, none);
+        assert_eq!(shown(&viewer, &mut cx)[0], "line 1");
+        let bottom = point(track.center().x, track.bottom());
+        cx.simulate_mouse_move(bottom, left, none);
+        cx.simulate_mouse_up(bottom, left, none);
+        assert_eq!(shown(&viewer, &mut cx).last().unwrap(), "line 1000");
+    }
+
+    #[gpui_kit::test]
+    fn it_keeps_its_height_at_every_zoom_and_goes_in_fullscreen(cx: &mut TestAppContext) {
+        let (_tmp, viewer, mut cx) = view_below_a_bar(cx);
+        cx.simulate_keystrokes("ctrl-= ctrl-= ctrl-= ctrl-=");
+        assert_eq!(bounds_of(&mut cx, "title-bar").size.height, px(34.0));
+        cx.simulate_keystrokes("ctrl-0");
+        let rows = viewer.read_with(&cx, |v, _| v.screen_rows());
+        cx.update(|window, _| window.toggle_fullscreen());
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        assert!(cx.debug_bounds("title-bar").is_none());
+        assert_eq!(bounds_of(&mut cx, "viewer-row-0").top(), px(PADDING));
+        assert!(viewer.read_with(&cx, |v, _| v.screen_rows()) > rows);
+    }
+
+    #[gpui_kit::test]
+    fn the_language_popup_stays_below_it_in_a_short_window(cx: &mut TestAppContext) {
+        let (_tmp, _viewer, mut cx) = view_below_a_bar(cx);
+        cx.simulate_resize(size(px(600.0), px(250.0)));
+        cx.simulate_keystrokes("s l");
+        let popup = bounds_of(&mut cx, "language-popup");
+        assert!(popup.top() >= px(34.0), "{popup:?}");
+    }
+
+    #[gpui_kit::test]
+    fn it_has_the_windows_title(cx: &mut TestAppContext) {
+        let (tmp, viewer, mut cx) = view_below_a_bar(cx);
+        let path = tmp.path().join("file.txt").display().to_string();
+        assert_eq!(viewer.read_with(&cx, |v, _| v.title.to_string()), path);
+        assert_eq!(cx.window_title().as_deref(), Some(path.as_str()));
+    }
+
+    #[gpui_kit::test]
+    fn without_it_the_viewer_starts_at_the_top(cx: &mut TestAppContext) {
+        cx.update(|cx| cx.set_global(Drawn(false)));
+        let (_tmp, _viewer, mut cx) = view(&numbered(1000), cx);
+        assert!(cx.debug_bounds("title-bar").is_none());
+        assert_eq!(bounds_of(&mut cx, "viewer-row-0").top(), px(PADDING));
+    }
+
+    #[gpui_kit::test]
+    fn a_double_click_on_it_is_the_windows_not_the_texts(cx: &mut TestAppContext) {
+        use crate::title_bar::{Act, Acts};
+        let (_tmp, viewer, mut cx) = view_below_a_bar(cx);
+        let click = gpui_kit::MouseDownEvent {
+            button: gpui_kit::MouseButton::Left,
+            position: bounds_of(&mut cx, "title-bar").center(),
+            modifiers: Default::default(),
+            click_count: 2,
+            first_mouse: false,
+        };
+        cx.simulate_event(click);
+        let acts = cx.update(|_, cx| cx.default_global::<Acts>().0.clone());
+        assert_eq!(acts, [Act::DoubleClick]);
+        assert_eq!(viewer.read_with(&cx, |v, _| v.selection_range()), None);
+    }
+}

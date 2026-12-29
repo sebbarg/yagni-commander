@@ -34,6 +34,7 @@ use crate::file_manager::commands::{configured_editor, show_error, show_message}
 use crate::rem_scope::RemScope;
 use crate::scroll_area::{min_thumb, thin_thumb};
 use crate::theme::Theme;
+use crate::title_bar;
 use crate::zoom::{Zoom, rems_from_px, scaled};
 
 mod help;
@@ -96,7 +97,7 @@ pub fn open(
     let options = WindowOptions {
         window_bounds: Some(bounds),
         app_id: Some(crate::windows::APP_ID.into()),
-        ..Default::default()
+        ..title_bar::window_options()
     };
     let title = window_title(shown);
     let opening = gpui_kit::open_window(options, cx, move |window, cx| {
@@ -105,7 +106,7 @@ pub fn open(
             let picture = search.is_none() && is_picture_name(&path);
             let mut view = ViewerView::new(path, source, temp, window, cx);
             view.album = album;
-            window.set_window_title(&title);
+            view.set_title(title, window);
             // Over the limits a mode isn't taken, quietly: nobody asked.
             if picture {
                 view.show_picture(window, cx);
@@ -144,6 +145,8 @@ impl Global for Wrapping {}
 
 pub struct ViewerView {
     path: PathBuf,
+    /// The window's title, for our own title bar.
+    title: SharedString,
     doc: Document<FileSource>,
     focus: FocusHandle,
     wrap: bool,
@@ -242,6 +245,7 @@ impl ViewerView {
         let ascii = doc.is_binary();
         let mut view = Self {
             path,
+            title: SharedString::default(),
             stamp,
             changed: false,
             _watcher: watcher,
@@ -572,10 +576,18 @@ impl ViewerView {
         let viewport = window.viewport_size();
         let padding = padding(window, cx);
         let width = f32::from(viewport.width) - 2.0 * padding - scrollbar_width(cx);
-        let height = f32::from(viewport.height) - 2.0 * padding - status_height(window, cx);
+        let height = f32::from(viewport.height)
+            - title_bar::height(window, cx)
+            - 2.0 * padding
+            - status_height(window, cx);
         let rows = (height / line_height(window, cx)).floor().max(1.0) as usize;
         let cols = (width / char_width).floor().max(1.0) as u32;
         (rows, cols, char_width)
+    }
+
+    fn set_title(&mut self, title: String, window: &mut Window) {
+        window.set_window_title(&title);
+        self.title = title.into();
     }
 
     /// Up to `n` rows from the top, with the search match and the selection.
@@ -782,9 +794,10 @@ impl ViewerView {
     /// layout is fixed (padding, status line), so it follows from the window.
     fn track(window: &Window, cx: &App) -> (f32, f32) {
         let padding = padding(window, cx);
+        let top = title_bar::height(window, cx) + padding;
         let height =
-            f32::from(window.viewport_size().height) - 2.0 * padding - status_height(window, cx);
-        (padding, height.max(1.0))
+            f32::from(window.viewport_size().height) - top - padding - status_height(window, cx);
+        (top, height.max(1.0))
     }
 
     /// Shows the row containing the byte at `fraction` of the file, but never
@@ -1181,8 +1194,18 @@ impl Render for ViewerView {
         div()
             .size_full()
             .relative()
-            .child(viewer)
-            .children(self.render_language(window, cx))
+            .children(title_bar::strip(self.title.clone(), window, cx))
+            .child(
+                // Positioned, so it has a definite size for its content.
+                div()
+                    .absolute()
+                    .top(px(title_bar::height(window, cx)))
+                    .left_0()
+                    .right_0()
+                    .bottom_0()
+                    .child(viewer)
+                    .children(self.render_language(window, cx)),
+            )
     }
 }
 

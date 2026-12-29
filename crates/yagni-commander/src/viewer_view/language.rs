@@ -226,7 +226,10 @@ impl Render for LanguagePopup {
             // Above the status line (`render_language`), clear of the top.
             .max_h(
                 (window.viewport_size().height
-                    - px(status_height(window, cx) + padding(window, cx) / 2.0 + POPUP_MARGIN))
+                    - px(crate::title_bar::height(window, cx)
+                        + status_height(window, cx)
+                        + padding(window, cx) / 2.0
+                        + POPUP_MARGIN))
                 .max(px(0.0)),
             )
             .pb(rems_from_px(4.0))

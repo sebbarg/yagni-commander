@@ -36,6 +36,8 @@ pub fn row_height(cx: &App) -> f32 {
 
 pub(crate) const HEADER_HEIGHT: f32 = 32.0;
 const TAB_HEIGHT: f32 = 26.0;
+/// The empty strip above the tabs, part of `TAB_HEIGHT`.
+pub(crate) const ABOVE_TABS: f32 = 4.0;
 /// A tab's width while they all fit; then they shrink evenly.
 const TAB_WIDTH: f32 = 160.0;
 const COLUMN_HEADER_HEIGHT: f32 = 26.0;
@@ -436,7 +438,7 @@ impl PanelView {
                     .flex_basis(rems_from_px(TAB_WIDTH))
                     .flex_shrink(1.0)
                     .min_w_0()
-                    .h(rems_from_px(TAB_HEIGHT - 4.0))
+                    .h(rems_from_px(TAB_HEIGHT - ABOVE_TABS))
                     .px(rems_from_px(10.0))
                     .flex()
                     .items_center()
